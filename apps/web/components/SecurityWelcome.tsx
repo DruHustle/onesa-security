@@ -39,8 +39,8 @@ export function SecurityWelcome({registrationReturned, signInInterrupted}: {regi
         {signInInterrupted && <p className="notice" role="status">Onesa Security sign-in could not finish. If your access is approved, try signing in again.</p>}
         {identityConfigured ? (
           <div className="welcome-actions">
-            <a className="primary-link" href="/auth/login">Sign in with Onesa</a>
-            <a href="https://account.onesa.eu/register?product=security&amp;platform=web&amp;audience=user">Create an Onesa account</a>
+            <a className="primary-link" href="/auth/login">Sign in</a>
+            <a href="https://account.onesa.eu/register?product=security&amp;platform=web&amp;audience=user">Sign up</a>
           </div>
         ) : (
           <div className="notice" role="status">Secure sign-in is not yet configured.</div>

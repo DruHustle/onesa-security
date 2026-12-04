@@ -1,23 +1,18 @@
 import {NextResponse} from "next/server";
 import {identityConfigured} from "../../../lib/auth0";
+import {readSecurityApiConfig} from "../../../lib/api-config";
 
 const headers = {"Cache-Control": "no-store, private"} as const;
 
 // Readiness is separate from healthz: a built page is NOT a functional product.
 // Never expose internal URLs, secrets, credentials, or database diagnostics.
 export async function GET() {
-  const origin = process.env.ONESA_API_ORIGIN;
-  const tenant = process.env.ONESA_ORGANIZATION_ID;
-  if (!identityConfigured || !origin || !tenant || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(tenant)) {
+  const config = readSecurityApiConfig();
+  if (!identityConfigured || !config) {
     return NextResponse.json({status: "not_ready", identity: identityConfigured ? "configured" : "unconfigured", backend: "unverified"}, {status: 503, headers});
   }
   try {
-    const url = new URL(origin);
-    if (url.username || url.password || url.search || url.hash || url.pathname !== "/" ||
-        (process.env.NODE_ENV === "production" && url.protocol !== "https:")) {
-      throw new Error("Invalid configured origin");
-    }
-    const response = await fetch(url.origin + "/readyz", {
+    const response = await fetch(config.origin + "/readyz", {
       method: "GET",
       redirect: "error",
       cache: "no-store",

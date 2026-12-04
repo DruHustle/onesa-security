@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {setTimeout as sleep} from "node:timers/promises";
 import {existsSync} from "node:fs";
-import {canOpenSection, hasAnalystAccess, sections} from "../lib/nav.ts";
+import {canOpenSection, hasAnalystAccess, isWorkspaceRole, sections} from "../lib/nav.ts";
 
 assert.ok(existsSync(".next/BUILD_ID"), "Run npm run build before the smoke test");
 const management = sections.find(section => section.slug === "administration");
@@ -19,6 +19,13 @@ assert.equal(canOpenSection(traces, "viewer"), false);
 assert.equal(canOpenSection(traces, "analyst"), true);
 assert.equal(hasAnalystAccess("viewer"), false);
 assert.equal(hasAnalystAccess("analyst"), true);
+for (const role of ["viewer", "analyst", "admin", "owner"]) {
+  assert.equal(isWorkspaceRole(role), true);
+}
+for (const role of ["", "unknown", "OWNER", null, undefined, {}, 0]) {
+  assert.equal(isWorkspaceRole(role), false);
+  for (const section of sections) assert.equal(canOpenSection(section, role), false);
+}
 const port=String(30000+Math.floor(Math.random()*2000));
 const root="http://127.0.0.1:"+port;
 const env={...process.env, NODE_ENV:"production"};

@@ -63,7 +63,7 @@ try {
   assert.match(html, /Secure sign-in is not yet configured/);
   assert.match(html, /<h1>Onesa Security<\/h1>/);
   assert.match(html, /<h3>Alert investigation<\/h3>/);
-  assert.match(html, /https:\/\/account\.onesa\.eu\/register\?product=security&amp;platform=web&amp;audience=user/);
+  assert.doesNotMatch(html, /https:\/\/account\.onesa\.eu\/register\?product=security/);
   assert.doesNotMatch(html, /<h1>Security command center<\/h1>/);
   const registrationReturn = await get("/?registration=complete");
   assert.equal(registrationReturn.status, 200);

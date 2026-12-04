@@ -17,7 +17,12 @@ export function featureSignInPath(section: (typeof sections)[number]["slug"]) {
   return "/auth/login?" + new URLSearchParams({returnTo: "/" + section});
 }
 
-export function canOpenSection(section: (typeof sections)[number], role: string) {
+export function isWorkspaceRole(role: unknown): role is "viewer" | "analyst" | "admin" | "owner" {
+  return role === "viewer" || role === "analyst" || role === "admin" || role === "owner";
+}
+
+export function canOpenSection(section: (typeof sections)[number], role: unknown) {
+  if (!isWorkspaceRole(role)) return false;
   if (section.slug === "ai-agent-traces") return hasAnalystAccess(role);
   return section.group !== "Manage" || role === "admin" || role === "owner";
 }

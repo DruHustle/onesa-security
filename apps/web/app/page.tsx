@@ -3,6 +3,7 @@ import {auth0, identityConfigured, registrationReviewPath} from "../lib/auth0";
 import {securityApi} from "../lib/server-api";
 import {Shell, SectionHeader, WorkspaceAccess, EmptyState} from "../components/Shell";
 import {SecurityWelcome} from "../components/SecurityWelcome";
+import {isWorkspaceRole} from "../lib/nav";
 
 interface Summary {organization_id: string; role: string; assets: number; events: number; alerts: number; collectors: number; findings: number; remediation_proposals: number; real_data: boolean; source: string}
 
@@ -16,6 +17,7 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
   }
   const response = await securityApi<Summary>("/v1/overview");
   if (!response.ok) return <WorkspaceAccess message={response.error}/>;
+  if (!isWorkspaceRole(response.data.role)) return <WorkspaceAccess message="Your organization role could not be verified."/>;
   const cards = [
     {name: "Managed assets", value: response.data.assets, text: "Reporting through enrolled collectors"},
     {name: "Security events", value: response.data.events, text: "Persisted normalized events"},

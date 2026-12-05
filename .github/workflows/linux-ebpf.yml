@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ fromJSON(matrix.runner == 'ubuntu-24.04-arm' && !github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || format('"{0}"', matrix.runner)) }}
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4

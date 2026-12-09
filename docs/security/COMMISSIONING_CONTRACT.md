@@ -6,17 +6,37 @@ Status: **protected web host configured; production user/security workflows NOT 
 
 The authoritative Cloudflare zone `onesa.eu` contains DNS-only CNAME `security.onesa.eu` → Vercel's recommended project CNAME. Vercel reports project domain **verified**, HTTPS correctly configured, and Vercel Authentication **all deployments**. Browser requests from unauthenticated clients redirect to Vercel sign-in. Keep that protection until independent product acceptance.
 
-Vercel contains non-secret `AUTH0_DOMAIN`, `OIDC_AUDIENCE` and production `APP_BASE_URL`. Separately generated 32-byte `AUTH0_SECRET` values are stored as **sensitive**, production versus preview. Never print, export or reuse the secret across Onesa products.
+Vercel contains non-secret `AUTH0_DOMAIN`, `OIDC_AUDIENCE` and production `APP_BASE_URL`. Production identity follows the shared-client exception below. Separately generated 32-byte `AUTH0_SECRET` values are stored as **sensitive**, production versus preview. Never print, export or reuse the secret across Onesa products.
 
 ## Missing external authorization and actual commissioning
 
-**Auth0 tenant / Onesa Identity:** register a dedicated **Onesa Security confidential web application** with the existing `https://auth.onesa.eu/` issuer. The production callback is **exactly** `https://security.onesa.eu/auth/callback`. Set the approved web origin to `https://security.onesa.eu`, and use the supported Auth0 sign-out route and app login URI. Register `https://security-api.onesa.eu` as its restricted API audience. Configure `AUTH0_CLIENT_ID` as non-public server config and `AUTH0_CLIENT_SECRET` as a separate sensitive production value inside the Vercel project—never copy another Onesa product's client secret or paste it into Git, chat, logs or frontend bundles. Use a separate approved staging client and callback for preview. Verify actual MFA, token audience, callback, logout and access denial.
+**Auth0 tenant / Onesa Identity:** production uses the shared-client exception below instead of a dedicated Security application and API. The issuer stays `https://auth.onesa.eu/`, and the production callback is **exactly** `https://security.onesa.eu/auth/callback`. Store `AUTH0_CLIENT_ID` as server config and `AUTH0_CLIENT_SECRET` as a **sensitive** value in the Vercel **production** scope only. Never paste either into Git, chat, logs or frontend bundles. Verify actual MFA, token audience, callback, logout and access denial before qualification.
+
+### Shared identity client exception (owner decision, 2026-12-09)
+
+The Auth0 tenant runs on the Free plan, and all 10 application slots and all 10 API slots are in use. Security therefore does not get its own application or the `https://security-api.onesa.eu` API.
+
+**What production uses:**
+- **Client:** the confidential "Onesa Intranet" web client, which Portal, Internal Documents and IT Infrastructure already use. Onesa Identity added Security's callback and logout URL `https://security.onesa.eu` to it.
+- **No web origin.** None is registered for Security: the server-side SDK doesn't need one, and one would let this site run silent browser sign-ins for the other tools on the client.
+- **Audience:** Portal's API, `https://api.portal.onesa.eu`, with Security registered as a member.
+- **Product selection:** Onesa Identity selects product `security` only from that exact, Auth0-validated callback, and issues `https://onesa.eu/claims/products: ["security"]`.
+- **Configuration:** set `OIDC_AUDIENCE=https://api.portal.onesa.eu` explicitly in Vercel production and on the Security API. Don't rely on the code default (`https://security-api.onesa.eu`), which stays for local development and a possible future dedicated audience.
+
+**Controls that must hold:**
+- **The Security API accepts a token only when the product claim is exactly `["security"]`.** Tokens for Portal, and tokens that list several products, are refused with 403. Portal likewise refuses tokens without `portal`. `services/api/tests/test_auth_guardrails.py` pins this rule for the shared audience.
+- **Tenant membership is still checked on every request**, and RLS still applies. Signing in grants no tenant role.
+- **Preview deployments keep identity unset.** There is no slot for a staging client, so previews fail closed; production is the only place Security can sign in.
+- **No refresh tokens.** Portal's API doesn't allow offline access, so access tokens end after a few minutes. When that happens, the web app shows "Sign in again" (pages, actions and the live trace feed stop and offer it) instead of retrying.
+- **Secret rotation covers every holder.** The client secret has several holders, so a rotation must update Portal, Internal Documents, IT Infrastructure / Cloudflare Access and Security together.
+
+**Exit:** move to a dedicated Security client and audience when a slot frees up or the plan changes. A separate approved staging client and callback for preview are still required before preview sign-in is enabled.
 
 **API, database and collectors:** deploy the reviewed FastAPI image on the existing Onesa Oracle backend through a tested private service account. Apply migrations 001 → 002 → 003 with a **different migration owner** from the runtime `NOBYPASSRLS` database role. Validate backup/restore and the restricted API container `/readyz` using the real database. Implement a trusted TLS/mTLS ingress for collector traffic; client-supplied TLS headers cannot constitute certificate validation. Only after the service is independently healthy should the exact `security-api.onesa.eu` route and DNS record be configured.
 
 **First tenant:** bootstrap the approved stable Onesa UG tenant UUID and actual verified Auth0 subject using `app.bootstrap` on the commissioned database. The Onesa Identity `security` grant is distinct from tenant membership; both must be verified for the intended user and operator roles. Add `ONESA_ORGANIZATION_ID` and `ONESA_API_ORIGIN` to the Vercel project **only after** that deployment and grants exist.
 
-The Security API requires the signed Onesa product assertion and checks current tenant membership on every request. Verify that the dedicated client supplies a signed Onesa MFA timestamp for analysts, tenant administrators and owners. Collector administration, guardrail policy changes and remediation approval require a completed factor within five minutes. Exercise missing and expired factors alongside a successful reauthentication before activating the client.
+The Security API requires the signed Onesa product assertion and checks current tenant membership on every request. Verify that the production client supplies a signed Onesa MFA timestamp for analysts, tenant administrators and owners. Collector administration, guardrail policy changes and remediation approval require a completed factor within five minutes. Exercise missing and expired factors alongside a successful reauthentication before activating the client.
 
 ## Acceptance sequence
 

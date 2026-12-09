@@ -13,7 +13,7 @@ have been accepted by an authorized operator.
   installations must apply only unapplied migrations after reviewing schema state.
 - Keep `/etc/onesa/security/api.env` outside Git and readable only by
   authorized host operators. It must provide an approved `DATABASE_URL`,
-  `OIDC_ISSUER=https://auth.onesa.eu/`, exact registered API audience,
+  `OIDC_ISSUER=https://auth.onesa.eu/`, exact registered API audience (production: `https://api.portal.onesa.eu`, per the shared-client exception in `docs/security/COMMISSIONING_CONTRACT.md`),
   and optional separately approved model gateway details. This file is a
   host-local secret source; do not publish its contents.
 - Run `docker compose --env-file /etc/onesa/security/deploy.env

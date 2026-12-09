@@ -10,7 +10,7 @@ type RouteContext = {params: Promise<{path: string[]}>};
 async function handleRequest(req: NextRequest, context: RouteContext) {
   if (!identityConfigured) return NextResponse.json({error: "Onesa Security identity is not configured"}, {status: 503, headers: {"Cache-Control": "no-store"}});
   const session = await auth0.getSession();
-  if (!session) return NextResponse.json({error: "Sign in required"}, {status: 401});
+  if (!session) return NextResponse.json({error: "Your Onesa session has ended. Sign in again to continue.", requirement: "signin"}, {status: 401, headers: {"Cache-Control": "no-store"}});
   const relative = (await context.params).path.join("/");
   let method = req.method;
   let resource = relative;
@@ -19,7 +19,7 @@ async function handleRequest(req: NextRequest, context: RouteContext) {
   } else {
     const base = process.env.APP_BASE_URL;
     if (!base || req.headers.get("origin") !== new URL(base).origin) {
-      return NextResponse.json({error: "Origin verification failed"}, {status: 403});
+      return NextResponse.json({error: "This change must be made from the Onesa Security site."}, {status: 403});
     }
     if (method === "POST" && (relative === "ai/inspect" || relative === "ai/agent-traces")) { /* allowed */ }
     else if (method === "PATCH" && new RegExp(`^alerts/${uuid}$`).test(relative)) { /* allowed */ }
@@ -31,12 +31,15 @@ async function handleRequest(req: NextRequest, context: RouteContext) {
   let body: string | undefined;
   if (method !== "GET") {
     const raw = await req.text();
-    if (raw.length > 22000) return NextResponse.json({error: "Request too large"}, {status: 413});
-    try { JSON.parse(raw); } catch { return NextResponse.json({error: "Invalid JSON"}, {status: 400}); }
+    if (raw.length > 22000) return NextResponse.json({error: "The request is too large."}, {status: 413});
+    try { JSON.parse(raw); } catch { return NextResponse.json({error: "The request could not be read."}, {status: 400}); }
     body = raw;
   }
   const result = await securityApi<unknown>(`/v1/${resource}`, {method, ...(body ? {body} : {})});
-  if (!result.ok) return NextResponse.json({error: result.error}, {status: result.status});
+  if (!result.ok) {
+    return NextResponse.json({error: result.error, ...(result.requirement ? {requirement: result.requirement} : {})},
+      {status: result.status, headers: {"Cache-Control": "no-store"}});
+  }
   return NextResponse.json(result.data, {headers: {"Cache-Control": "no-store"}});
 }
 

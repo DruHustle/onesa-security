@@ -26,29 +26,44 @@ for (const role of ["", "unknown", "OWNER", null, undefined, {}, 0]) {
   assert.equal(isWorkspaceRole(role), false);
   for (const section of sections) assert.equal(canOpenSection(section, role), false);
 }
-const port=String(30000+Math.floor(Math.random()*2000));
-const root="http://127.0.0.1:"+port;
-const env={...process.env, NODE_ENV:"production"};
-for(const key of ["AUTH0_DOMAIN","AUTH0_CLIENT_ID","AUTH0_CLIENT_SECRET","AUTH0_SECRET","APP_BASE_URL",
-  "OIDC_AUDIENCE","ONESA_API_ORIGIN","ONESA_ORGANIZATION_ID"]) delete env[key];
-const child=spawn(process.execPath, ["node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",port], {
-  env, stdio:["ignore","pipe","pipe"]
-});
-let output="";
-for (const channel of [child.stdout,child.stderr]) {
-  channel.on("data", chunk=>{output=(output+chunk.toString()).slice(-4000);});
-}
-async function get(path) {
-  return fetch(root+path,{redirect:"manual",signal:AbortSignal.timeout(3000),headers:{"Accept":"application/json"}});
-}
-try {
-  let ready=false;
-  for(let attempt=0;attempt<50;attempt++){
-    if(child.exitCode!==null)break;
-    try{const r=await get("/api/healthz");if(r.status===200){ready=true;break;}}catch{}
-    await sleep(150);
+
+const identityKeys = ["AUTH0_DOMAIN","AUTH0_CLIENT_ID","AUTH0_CLIENT_SECRET","AUTH0_SECRET","APP_BASE_URL",
+  "OIDC_AUDIENCE","ONESA_API_ORIGIN","ONESA_ORGANIZATION_ID"];
+
+async function withServer(extraEnv, run) {
+  const port=String(30000+Math.floor(Math.random()*2000));
+  const root="http://127.0.0.1:"+port;
+  const env={...process.env, NODE_ENV:"production"};
+  for(const key of identityKeys) delete env[key];
+  Object.assign(env, extraEnv);
+  const child=spawn(process.execPath, ["node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",port], {
+    env, stdio:["ignore","pipe","pipe"]
+  });
+  let output="";
+  for (const channel of [child.stdout,child.stderr]) {
+    channel.on("data", chunk=>{output=(output+chunk.toString()).slice(-4000);});
   }
-  assert.ok(ready,"Next.js server did not start");
+  const get = (path, accept="application/json") =>
+    fetch(root+path,{redirect:"manual",signal:AbortSignal.timeout(3000),headers:{"Accept":accept}});
+  try {
+    let ready=false;
+    for(let attempt=0;attempt<50;attempt++){
+      if(child.exitCode!==null)break;
+      try{const r=await get("/api/healthz");if(r.status===200){ready=true;break;}}catch{}
+      await sleep(150);
+    }
+    assert.ok(ready,"Next.js server did not start");
+    await run({get, root});
+    return output;
+  } catch(error) {
+    console.error("Server diagnostics (scrub before sharing):", output.slice(-1500));
+    throw error;
+  } finally {
+    child.kill("SIGTERM");
+  }
+}
+
+async function assertFailsClosed({get, root}) {
   const health=await get("/api/healthz");
   assert.equal(health.status,200);
   const live=await health.json();
@@ -62,37 +77,54 @@ try {
   assert.equal(readiness.headers.get("cache-control")?.includes("no-store"),true);
   const signIn=await get("/auth/login");
   assert.equal(signIn.status,503,"Unconfigured Auth0 must never create a session");
+  assert.equal(signIn.headers.get("set-cookie"), null);
+  const browserSignIn=await get("/auth/login", "text/html");
+  assert.equal(browserSignIn.status,303,"Browsers return to the explanation page instead of raw JSON");
+  assert.equal(new URL(browserSignIn.headers.get("location"),root).search,"?sign-in=unavailable");
+  assert.equal(browserSignIn.headers.get("set-cookie"), null);
   const privateApi=await get("/api/security/ai/agent-traces");
   assert.equal(privateApi.status,503,"Protected data API must fail closed");
-  const page=await get("/");
+  const page=await get("/", "text/html");
   assert.equal(page.status,200);
   const html=await page.text();
-  assert.match(html, /Secure sign-in is not yet configured/);
+  assert.match(html, /Sign-in to Onesa Security is not open yet/);
   assert.match(html, /<h1>Onesa Security<\/h1>/);
   assert.match(html, /<h3>Alert investigation<\/h3>/);
+  assert.doesNotMatch(html, /href="\/auth\/login/);
   assert.doesNotMatch(html, /https:\/\/account\.onesa\.eu\/register\?product=security/);
   assert.doesNotMatch(html, /<h1>Security command center<\/h1>/);
-  const registrationReturn = await get("/?registration=complete");
+  const unavailable = (await (await get("/?sign-in=unavailable", "text/html")).text()).replace(/<script[\s\S]*?<\/script>/g, "");
+  assert.equal((unavailable.match(/Sign-in to Onesa Security is not open yet/g) || []).length, 1);
+  const registrationReturn = await get("/?registration=complete", "text/html");
   assert.equal(registrationReturn.status, 200);
   const registrationReturnHtml = await registrationReturn.text();
   assert.match(registrationReturnHtml, /Your organization must approve Security access/);
   assert.doesNotMatch(registrationReturnHtml, /<h1>Security command center<\/h1>/);
-  const restricted=await get("/ai-agent-traces");
-  assert.ok([302,303,307,308].includes(restricted.status));
-  const signInLocation=new URL(restricted.headers.get("location"),root);
-  assert.equal(signInLocation.pathname,"/auth/login");
-  assert.equal(signInLocation.searchParams.get("returnTo"),"/ai-agent-traces");
-  const admin = await get("/administration");
-  assert.ok([302,303,307,308].includes(admin.status));
-  const adminSignIn = new URL(admin.headers.get("location"),root);
-  assert.equal(adminSignIn.pathname,"/auth/login");
-  assert.equal(adminSignIn.searchParams.get("returnTo"),"/administration");
+  for (const deepLink of ["/ai-agent-traces", "/administration", "/vulnerabilities"]) {
+    const restricted=await get(deepLink, "text/html");
+    assert.ok([302,303,307,308].includes(restricted.status), deepLink);
+    const target=new URL(restricted.headers.get("location"),root);
+    assert.equal(target.pathname + target.search,"/?sign-in=unavailable", deepLink);
+  }
+  const missing = await get("/no-such-page", "text/html");
+  assert.equal(missing.status, 404);
+  assert.match(await missing.text(), /Page not found/);
   assert.equal(page.headers.get("x-frame-options"),"DENY");
-  console.log("7 runtime checks PASS: health, fail-closed readiness, no sign-in, denied data API, safe landing, protected page, headers");
-}catch(error){
+  assert.match(page.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+}
+
+try {
+  await withServer({}, assertFailsClosed);
+  // A malformed identity value (an IPv4 literal is refused by the Auth0 SDK) must
+  // fail closed exactly like a missing one, never crash every page with HTTP 500.
+  const misconfigured = await withServer({
+    AUTH0_DOMAIN: "127.0.0.1", AUTH0_CLIENT_ID: "smoke-client", AUTH0_CLIENT_SECRET: "smoke-not-a-secret",
+    AUTH0_SECRET: "0".repeat(64), APP_BASE_URL: "http://127.0.0.1",
+  }, assertFailsClosed);
+  assert.match(misconfigured, /sign-in is misconfigured/);
+  assert.doesNotMatch(misconfigured, /smoke-not-a-secret|smoke-client/);
+  console.log("Runtime checks PASS (unconfigured and misconfigured identity): health, fail-closed readiness, no sign-in, browser sign-in explanation, denied data API, safe landing, deep links, 404, headers");
+} catch (error) {
   console.error("Next.js runtime smoke failed:", error?.message ?? error);
-  console.error("Server diagnostics (scrub before sharing):", output.slice(-1500));
-  process.exitCode=1;
-}finally{
-  child.kill("SIGTERM");
+  process.exitCode = 1;
 }

@@ -16,7 +16,7 @@ from .config import Settings
 from .database import db_factory
 from .detection import evaluate_event
 from .guardrails import inspect_text, sanitize_model_output, inspect_with_budget
-from .models import Alert, Asset, AuditEntry, Collector, Event, GuardrailPolicy, Finding, RemediationProposal, AgentTraceSpan, now
+from .models import Alert, Asset, AuditEntry, Collector, Event, GuardrailPolicy, Finding, Organization, RemediationProposal, AgentTraceSpan, now
 from .schemas import AlertChange, AssetInput, ChatRequest, CollectorRegistration, EventInput, InspectRequest, PolicyUpdate, FindingInput, FindingResolution, RemediationRequest, RemediationDecision, AgentSpanInput
 
 
@@ -112,7 +112,10 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
     def overview(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
         def count(model):
             return db.scalar(select(func.count()).select_from(model).where(model.tenant_id == p.tenant_id))
-        return {"organization_id": p.tenant_id, "role": p.role, "real_data": True,
+        # Membership was already verified for this tenant; RLS scopes the read too.
+        organization = db.get(Organization, p.tenant_id)
+        return {"organization_id": p.tenant_id, "organization_name": organization.name if organization else None,
+                "role": p.role, "real_data": True,
                 "assets": count(Asset), "events": count(Event), "alerts": count(Alert),
                 "collectors": count(Collector), "findings": count(Finding), "remediation_proposals": count(RemediationProposal), "source": "Authorized Onesa Security collectors only"}
 

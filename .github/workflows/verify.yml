@@ -68,7 +68,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Type check and verify backend configuration
         working-directory: apps/web
-        run: npm run typecheck && node --test scripts/test-api-config.mjs
+        run: npm run typecheck && node --test scripts/test-api-config.mjs scripts/test-sign-in.mjs
       - name: Build Next.js frontend
         working-directory: apps/web
         run: npm run build

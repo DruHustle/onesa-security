@@ -1,11 +1,13 @@
 import {redirect} from "next/navigation";
 import {auth0, identityConfigured, registrationReviewPath} from "../lib/auth0";
 import {securityApi} from "../lib/server-api";
-import {Shell, SectionHeader, WorkspaceAccess, EmptyState} from "../components/Shell";
-import {SecurityWelcome} from "../components/SecurityWelcome";
+import {Shell, SectionHeader, WorkspaceAccess, EmptyState, roleLabel} from "../components/Shell";
+import {SecurityWelcome, type SignInNotice} from "../components/SecurityWelcome";
 import {isWorkspaceRole} from "../lib/nav";
 
-interface Summary {organization_id: string; role: string; assets: number; events: number; alerts: number; collectors: number; findings: number; remediation_proposals: number; real_data: boolean; source: string}
+interface Summary {organization_id: string; organization_name?: string | null; role: string; assets: number; events: number; alerts: number; collectors: number; findings: number; remediation_proposals: number; real_data: boolean; source: string}
+
+const notices = new Set<SignInNotice>(["retry", "denied", "unavailable"]);
 
 export default async function Overview({searchParams}: {searchParams: Promise<Record<string, string | string[] | undefined>>}) {
   const {registration, "sign-in": signIn} = await searchParams;
@@ -13,11 +15,12 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
   if (!session) {
     if (registration === "complete" && identityConfigured)
       redirect("/auth/login?" + new URLSearchParams({prompt: "none", returnTo: registrationReviewPath}));
-    return <SecurityWelcome registrationReturned={registration === "complete" || registration === "review"} signInInterrupted={signIn === "retry"}/>;
+    const notice = typeof signIn === "string" && notices.has(signIn as SignInNotice) ? signIn as SignInNotice : undefined;
+    return <SecurityWelcome registrationReturned={registration === "complete" || registration === "review"} signInNotice={notice}/>;
   }
   const response = await securityApi<Summary>("/v1/overview");
-  if (!response.ok) return <WorkspaceAccess message={response.error}/>;
-  if (!isWorkspaceRole(response.data.role)) return <WorkspaceAccess message="Your organization role could not be verified."/>;
+  if (!response.ok) return <WorkspaceAccess message={response.error} requirement={response.requirement} retry={response.status >= 500}/>;
+  if (!isWorkspaceRole(response.data.role)) return <WorkspaceAccess message="Your organization role could not be verified. Ask an organization owner to check your membership."/>;
   const cards = [
     {name: "Managed assets", value: response.data.assets, text: "Reporting through enrolled collectors"},
     {name: "Security events", value: response.data.events, text: "Persisted normalized events"},
@@ -26,10 +29,10 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
     {name: "Reported findings", value: response.data.findings, text: "Not confirmed exploitation"},
     {name: "Remediation proposals", value: response.data.remediation_proposals, text: "Planning and approvals; execution disabled"},
   ];
-  return <Shell active="" name={session.user.name} role={response.data.role}><SectionHeader kicker="SECURITY OVERVIEW / FOUNDATION" title="Security command center" description="Organization-scoped defensive operations backed by authorized sources. No synthetic findings or fabricated threat scores."/>
-    <div className="header-trailing"><span className="data-chip"><span className="status-dot"/> Live database view</span><span>Role: {response.data.role}</span></div>
+  return <Shell active="" name={session.user.name} role={response.data.role} organization={response.data.organization_name}><SectionHeader kicker="SECURITY OVERVIEW / FOUNDATION" title="Security command center" description="Organization-scoped defensive operations backed by authorized sources. No synthetic findings or fabricated threat scores."/>
+    <div className="header-trailing"><span className="data-chip"><span className="status-dot"/> Live database view</span><span>Role: {roleLabel(response.data.role)}</span></div>
       <div className="stats">{cards.map(card=><article className="metric" key={card.name}><p>{card.name}</p><strong>{card.value.toLocaleString("en")}</strong><span>{card.text}</span></article>)}</div>
-      <div className="panel-grid"><section className="panel"><div className="panel-heading"><div><h2>Collection coverage</h2><p>Visibility only into systems that report to this tenant.</p></div></div>{response.data.assets === 0 ? <EmptyState heading="No endpoints are reporting" body="Enroll an authorized collector using the API before counting an asset as monitored."/> : <p className="info-text">{response.data.assets} inventory records are stored. This does not establish continuous endpoint protection.</p>}</section>
+      <div className="panel-grid"><section className="panel"><div className="panel-heading"><div><h2>Collection coverage</h2><p>Visibility only into systems that report to this tenant.</p></div></div>{response.data.assets === 0 ? <EmptyState heading="No endpoints are reporting" body="Enroll an authorized collector using the API before counting an asset as monitored."/> : <p className="info-text">{response.data.assets.toLocaleString("en")} inventory {response.data.assets === 1 ? "record is" : "records are"} stored. This does not establish continuous endpoint protection.</p>}</section>
       <section className="panel"><div className="panel-heading"><div><h2>Response posture</h2><p>Incidents must be triaged based on evidence.</p></div></div><div className="info-list"><div><strong>AI guardrails</strong><span>Deterministic baseline inspection</span></div><div><strong>Threat detection</strong><span>Version 1 rules for sign-in failures and privileged changes</span></div><div><strong>Remediation</strong><span>Approval workflow and execution not enabled</span></div></div></section></div>
   </Shell>;
 }

@@ -1,13 +1,20 @@
 import Link from "next/link";
 import { canOpenSection, sections } from "../lib/nav";
+import { requirementPath, type AccessRequirement } from "../lib/sign-in";
+import { ActiveNavIntoView } from "./ActiveNavIntoView";
 
-export function Shell({children, active, name, role}: {children: React.ReactNode; active: string; name?: string; role: string}) {
+const roleLabels: Record<string, string> = {viewer: "Viewer", analyst: "Analyst", admin: "Administrator", owner: "Owner"};
+export function roleLabel(role: string) {
+  return roleLabels[role] ?? role;
+}
+
+export function Shell({children, active, name, role, organization}: {children: React.ReactNode; active: string; name?: string; role: string; organization?: string | null}) {
   const available = sections.filter(section => canOpenSection(section, role));
   return (
     <div className="shell">
       <aside className="sidebar">
-        <Link className="brand" href="/" aria-label="Onesa Security home"><span className="brand-icon">O</span><span><strong>ONESA</strong><small>SECURITY</small></span></Link>
-        <div className="tenant-box"><span className="muted micro">ORGANIZATION</span><strong>Configured organization</strong><span className="tenant-verified"><span className="status-dot"/> Authenticated workspace</span></div>
+        <Link className="brand" href="/" aria-label="Onesa Security home"><span className="brand-icon" aria-hidden="true">O</span><span><strong>ONESA</strong><small>SECURITY</small></span></Link>
+        <div className="tenant-box"><span className="muted micro">ORGANIZATION</span><strong>{organization || "Your organization"}</strong><span className="tenant-verified"><span className="status-dot"/> {roleLabel(role)} · verified membership</span></div>
         <nav aria-label="Security navigation">
           {available.map((s, i) => <div key={s.slug}>
             {(i === 0 || available[i - 1].group !== s.group) && <p className="nav-group">{s.group}</p>}
@@ -16,6 +23,7 @@ export function Shell({children, active, name, role}: {children: React.ReactNode
             </Link>
           </div>)}
         </nav>
+        <ActiveNavIntoView />
         <div className="sidebar-bottom"><span>Onesa UG · Foundation build</span><span>Security results require real telemetry.</span></div>
       </aside>
       <div className="workspace">
@@ -37,13 +45,17 @@ export function EmptyState({heading, body}: {heading: string; body: string}) {
 
 export function Warning({children}: {children: React.ReactNode}) {return <div className="notice" role="status">{children}</div>}
 
-export function WorkspaceAccess({message}: {message: string}) {
+export function WorkspaceAccess({message, requirement, returnTo = "/", retry = false}: {message: string; requirement?: AccessRequirement; returnTo?: string; retry?: boolean}) {
   return (
     <main className="welcome" id="main-content">
       <div className="welcome-inner">
+        <div className="brand-icon big" aria-hidden="true">O</div>
         <h1>Onesa Security workspace</h1>
         <p>{message}</p>
         <div className="welcome-actions">
+          {requirement === "mfa" && <a className="primary-link" href={requirementPath("mfa", returnTo)}>Verify with multi-factor authentication</a>}
+          {requirement === "signin" && <a className="primary-link" href={requirementPath("signin", returnTo)}>Sign in again</a>}
+          {!requirement && retry && <a className="primary-link" href={returnTo}>Try again</a>}
           <a href="https://account.onesa.eu/">View my Onesa account</a>
           <a href="/auth/logout">Sign out of Onesa</a>
         </div>

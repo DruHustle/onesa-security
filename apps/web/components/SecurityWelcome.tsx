@@ -34,7 +34,7 @@ const features = [
 
 export type SignInNotice = "retry" | "denied" | "unavailable";
 
-const noticeText: Record<SignInNotice, string> = {
+export const signInNoticeText: Record<SignInNotice, string> = {
   retry: "Onesa Security sign-in could not finish. If your access is approved, try signing in again.",
   denied: "Onesa did not allow this sign-in. Your account may not have Onesa Security access yet, or a required verification step was not completed. Ask your organization’s administrator if you need access.",
   unavailable: "Sign-in to Onesa Security is not open yet. Nothing was signed in or saved.",
@@ -50,7 +50,7 @@ export function SecurityWelcome({registrationReturned, signInNotice}: {registrat
         <h1>Onesa Security</h1>
         <p>Investigate security events, track reported assets and review proposed remediation. Sign in with an approved Onesa Security account to access your organization’s workspace.</p>
         {registrationReturned && <p className="notice" role="status">Your organization must approve Security access. If you requested access, wait for your administrator to review it.</p>}
-        {signInNotice && (identityConfigured || signInNotice === "unavailable") && <p className="notice" role="status">{noticeText[signInNotice]}</p>}
+        {signInNotice && (identityConfigured || signInNotice === "unavailable") && <p className="notice" role="status">{signInNoticeText[signInNotice]}</p>}
         {identityConfigured ? (
           <div className="welcome-actions">
             <a className="primary-link" href="/auth/login">Sign in</a>

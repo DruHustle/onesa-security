@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {MFA_ACR, callbackBase, callbackResumePath, registrationReviewPath, requirementPath, safeReturnPath, signInPath} from "../lib/sign-in.ts";
+import {MFA_ACR, callbackBase, callbackResumePath, renewalPath, silentSignInPath, registrationReviewPath, requirementPath, safeReturnPath, signInPath} from "../lib/sign-in.ts";
 import {describeApiFailure} from "../lib/api-errors.ts";
 import {formatUtc, plural} from "../lib/format.ts";
 import {EVIDENCE_PATTERN} from "../lib/validation.ts";
@@ -66,4 +66,25 @@ test("an expired or missing sign-in transaction still lands on the explanation p
   assert.equal(callbackBase(undefined, undefined), null);
   const base = callbackBase(undefined, "https://security.onesa.eu");
   assert.equal(callbackResumePath({failed: true, base}), "/?sign-in=retry");
+});
+
+test("an ended token renews once, silently, and only back to this site", () => {
+  assert.equal(renewalPath("/vulnerabilities"), "/session/renew?returnTo=%2Fvulnerabilities");
+  assert.equal(renewalPath("https://evil.example/x"), "/session/renew?returnTo=%2F");
+  const silent = new URL(silentSignInPath("/security-upgrades"), base);
+  assert.equal(silent.pathname, "/auth/login");
+  assert.equal(silent.searchParams.get("prompt"), "none");
+  assert.equal(silent.searchParams.get("returnTo"), "/security-upgrades");
+  assert.equal(silentSignInPath("//evil.example"), "/auth/login?prompt=none&returnTo=%2F");
+});
+
+test("a silent renewal that needs the user returns to the page, refusals still explain", () => {
+  for (const code of ["login_required", "interaction_required", "consent_required"]) {
+    assert.equal(callbackResumePath({failed: true, oauthCode: code, returnTo: "/vulnerabilities", base}), "/vulnerabilities");
+  }
+  assert.equal(callbackResumePath({failed: true, oauthCode: "login_required", returnTo: "https://evil.example/", base}), "/");
+  assert.equal(callbackResumePath({failed: true, oauthCode: "login_required", returnTo: "https://security.onesa.eu", base}), "/");
+  assert.equal(callbackResumePath({failed: true, oauthCode: "access_denied", returnTo: "/vulnerabilities", base}), "/?sign-in=denied");
+  assert.equal(callbackResumePath({failed: true, oauthCode: "login_required", returnTo: registrationReviewPath, base}), registrationReviewPath);
+  assert.equal(callbackResumePath({failed: false, returnTo: "https://security.onesa.eu", base}), "/");
 });

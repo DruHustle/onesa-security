@@ -2,7 +2,8 @@ import {redirect} from "next/navigation";
 import {auth0, identityConfigured, registrationReviewPath} from "../lib/auth0";
 import {securityApi} from "../lib/server-api";
 import {Shell, SectionHeader, WorkspaceAccess, EmptyState, roleLabel} from "../components/Shell";
-import {SecurityWelcome, type SignInNotice} from "../components/SecurityWelcome";
+import {SecurityWelcome, signInNoticeText, type SignInNotice} from "../components/SecurityWelcome";
+import {renewEndedSession} from "../lib/session-renewal";
 import {isWorkspaceRole} from "../lib/nav";
 
 interface Summary {organization_id: string; organization_name?: string | null; role: string; assets: number; events: number; alerts: number; collectors: number; findings: number; remediation_proposals: number; real_data: boolean; source: string}
@@ -12,14 +13,19 @@ const notices = new Set<SignInNotice>(["retry", "denied", "unavailable"]);
 export default async function Overview({searchParams}: {searchParams: Promise<Record<string, string | string[] | undefined>>}) {
   const {registration, "sign-in": signIn} = await searchParams;
   const session = await auth0.getSession();
+  const notice = typeof signIn === "string" && notices.has(signIn as SignInNotice) ? signIn as SignInNotice : undefined;
   if (!session) {
     if (registration === "complete" && identityConfigured)
       redirect("/auth/login?" + new URLSearchParams({prompt: "none", returnTo: registrationReviewPath}));
-    const notice = typeof signIn === "string" && notices.has(signIn as SignInNotice) ? signIn as SignInNotice : undefined;
     return <SecurityWelcome registrationReturned={registration === "complete" || registration === "review"} signInNotice={notice}/>;
   }
   const response = await securityApi<Summary>("/v1/overview");
-  if (!response.ok) return <WorkspaceAccess message={response.error} requirement={response.requirement} retry={response.status >= 500}/>;
+  if (!response.ok) {
+    // A sign-in that just failed keeps the earlier (ended) session: explain the failure.
+    if (notice && response.renewable) return <WorkspaceAccess message={signInNoticeText[notice]} requirement="signin"/>;
+    await renewEndedSession(response, "/");
+    return <WorkspaceAccess message={response.error} requirement={response.requirement} retry={response.status >= 500}/>;
+  }
   if (!isWorkspaceRole(response.data.role)) return <WorkspaceAccess message="Your organization role could not be verified. Ask an organization owner to check your membership."/>;
   const cards = [
     {name: "Managed assets", value: response.data.assets, text: "Reporting through enrolled collectors"},

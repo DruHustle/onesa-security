@@ -110,6 +110,11 @@ async function assertFailsClosed({get, root}) {
   assert.equal(renewal.status, 303, "Silent renewal must not start without identity");
   assert.equal(new URL(renewal.headers.get("location"), root).search, "?sign-in=unavailable");
   assert.equal(renewal.headers.get("set-cookie"), null);
+  for (const [to, expected] of [["%2Fvulnerabilities", "/vulnerabilities"], ["%2F%2Fevil.example", "/"], ["https%3A%2F%2Fevil.example", "/"]]) {
+    const resume = await get("/session/resume?to=" + to, "text/html");
+    assert.equal(resume.status, 303);
+    assert.equal(resume.headers.get("location"), expected, "Renewal landing only continues to same-site paths");
+  }
   const missing = await get("/no-such-page", "text/html");
   assert.equal(missing.status, 404);
   assert.match(await missing.text(), /Page not found/);

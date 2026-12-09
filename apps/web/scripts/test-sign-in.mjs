@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {MFA_ACR, callbackBase, callbackResumePath, renewalPath, silentSignInPath, registrationReviewPath, requirementPath, safeReturnPath, signInPath} from "../lib/sign-in.ts";
+import {MFA_ACR, callbackBase, callbackResumePath, renewalPath, renewalResumePath, silentSignInPath, registrationReviewPath, requirementPath, safeReturnPath, signInPath} from "../lib/sign-in.ts";
 import {describeApiFailure} from "../lib/api-errors.ts";
 import {formatUtc, plural} from "../lib/format.ts";
 import {EVIDENCE_PATTERN} from "../lib/validation.ts";
@@ -74,8 +74,8 @@ test("an ended token renews once, silently, and only back to this site", () => {
   const silent = new URL(silentSignInPath("/security-upgrades"), base);
   assert.equal(silent.pathname, "/auth/login");
   assert.equal(silent.searchParams.get("prompt"), "none");
-  assert.equal(silent.searchParams.get("returnTo"), "/security-upgrades");
-  assert.equal(silentSignInPath("//evil.example"), "/auth/login?prompt=none&returnTo=%2F");
+  assert.equal(silent.searchParams.get("returnTo"), "/session/resume?to=%2Fsecurity-upgrades");
+  assert.equal(new URL(silentSignInPath("//evil.example"), base).searchParams.get("returnTo"), "/session/resume?to=%2F");
 });
 
 test("a silent renewal that needs the user returns to the page, refusals still explain", () => {
@@ -87,4 +87,17 @@ test("a silent renewal that needs the user returns to the page, refusals still e
   assert.equal(callbackResumePath({failed: true, oauthCode: "access_denied", returnTo: "/vulnerabilities", base}), "/?sign-in=denied");
   assert.equal(callbackResumePath({failed: true, oauthCode: "login_required", returnTo: registrationReviewPath, base}), registrationReviewPath);
   assert.equal(callbackResumePath({failed: false, returnTo: "https://security.onesa.eu", base}), "/");
+});
+
+test("a denied silent renewal asks the user to sign in again; a denied sign-in explains", () => {
+  const renewal = renewalResumePath("/vulnerabilities");
+  assert.equal(renewal, "/session/resume?to=%2Fvulnerabilities");
+  // Identity's Action can only answer access_denied during prompt=none (for example
+  // after the 8-hour verification window), so a silent renewal never reports a denial.
+  for (const code of ["access_denied", "login_required", "server_error", undefined]) {
+    assert.equal(callbackResumePath({failed: true, oauthCode: code, returnTo: renewal, base}), renewal);
+  }
+  assert.equal(callbackResumePath({failed: false, returnTo: renewal, base}), renewal);
+  assert.equal(callbackResumePath({failed: true, oauthCode: "access_denied", returnTo: "/vulnerabilities", base}), "/?sign-in=denied");
+  assert.equal(callbackResumePath({failed: true, oauthCode: "access_denied", returnTo: "/session/resumed-elsewhere", base}), "/?sign-in=denied");
 });

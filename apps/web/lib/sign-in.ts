@@ -39,8 +39,16 @@ export function renewalPath(returnTo: string) {
   return "/session/renew?" + new URLSearchParams({returnTo: safeReturnPath(returnTo)});
 }
 
+// A silent renewal comes back through this route, so the callback can tell it
+// apart from an interactive sign-in by its return path alone.
+export const RENEWAL_RESUME_PATH = "/session/resume";
+
+export function renewalResumePath(page: string) {
+  return RENEWAL_RESUME_PATH + "?" + new URLSearchParams({to: safeReturnPath(page)});
+}
+
 export function silentSignInPath(returnTo: string) {
-  return "/auth/login?" + new URLSearchParams({prompt: "none", returnTo: safeReturnPath(returnTo)});
+  return "/auth/login?" + new URLSearchParams({prompt: "none", returnTo: renewalResumePath(returnTo)});
 }
 
 // OIDC errors that only mean "a silent sign-in needs the user": not a refusal.
@@ -51,14 +59,23 @@ function sameSitePath(returnTo: string | undefined, base: URL) {
   return resumed.origin === base.origin ? resumed.pathname + resumed.search + resumed.hash : "/";
 }
 
+function isRenewalReturn(path: string) {
+  return path === RENEWAL_RESUME_PATH || path.startsWith(RENEWAL_RESUME_PATH + "?");
+}
+
 export function callbackResumePath({failed, oauthCode, returnTo, base}: {
   failed: boolean; oauthCode?: string; returnTo?: string; base: URL;
 }) {
   if (failed) {
     if (returnTo === registrationReviewPath) return registrationReviewPath;
-    // A silent renewal that needs the user goes back to the page, which then
-    // offers "Sign in again" (the renewal guard prevents another attempt).
-    if (oauthCode && silentSignInFailures.has(oauthCode)) return sameSitePath(returnTo, base);
+    // Any failed silent renewal goes back to the page, which then offers "Sign in
+    // again" (the renewal guard prevents another attempt). That includes
+    // access_denied: Identity's Action can only deny during prompt=none, for
+    // example once the 8-hour verification window has ended. A user who really
+    // lacks access is denied again at the interactive sign-in and sees why.
+    const resumed = sameSitePath(returnTo, base);
+    if (isRenewalReturn(resumed)) return resumed;
+    if (oauthCode && silentSignInFailures.has(oauthCode)) return resumed;
     // Onesa Identity denies the login when the account has no Security grant
     // or a required factor was not completed.
     return oauthCode === "access_denied" ? "/?sign-in=denied" : "/?sign-in=retry";

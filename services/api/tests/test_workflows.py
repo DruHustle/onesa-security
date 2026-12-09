@@ -4,7 +4,9 @@ from conftest import event
 
 def test_tenant_and_role_boundaries(harness):
     client, auth, a, b = harness
-    assert client.get("/v1/overview", headers=auth()).json()["organization_id"] == a
+    overview = client.get("/v1/overview", headers=auth()).json()
+    assert overview["organization_id"] == a and overview["organization_name"] == "Onesa UG"
+    assert client.get("/v1/overview", headers=auth("owner-B", b)).json()["organization_name"] == "Independent tenant"
     assert client.get("/v1/assets", headers=auth("owner-A", b)).status_code == 403
     assert client.get("/v1/alerts", headers=auth("owner-B", a)).status_code == 403
     assert client.get("/v1/alerts", headers=auth("unknown", a)).status_code == 403

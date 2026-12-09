@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useState} from "react";
+import {formatUtc} from "../lib/format";
 export type AgentSpan = {trace_id:string;span_id:string;parent_span_id:string|null;agent_ref:string;phase:string;outcome:string;elapsed_us:number;occurred_at:string;received_at:string};
 export function AgentTraceLive({initial}: {initial:AgentSpan[]}) {
   const [spans,setSpans]=useState(initial);
@@ -22,22 +23,21 @@ export function AgentTraceLive({initial}: {initial:AgentSpan[]}) {
       finally{clearTimeout(timeout);busy=false;}
     };
     const timer=setInterval(poll,2000);
-    return ()=>{stopped=true;clearInterval(timer);controllerSafeNoop();};
-    function controllerSafeNoop(){}
+    return ()=>{stopped=true;clearInterval(timer);};
   },[]);
   return <section className="panel" aria-label="AI agent execution spans">
     <div className="panel-heading"><div><h2>Agent execution paths</h2>
-      <p>Authorized execution metadata polled every two seconds while visible.</p></div>
+      <p>Authorized execution metadata. Updates every two seconds while this page is visible.</p></div>
       <span role="status" className="label-pill">{feed==="active"?"Feed active":"Feed unavailable"}</span></div>
     <p className="info-text">Reported timings are agent-supplied, not verified host overhead. Raw prompts, tool arguments and credentials are never collected.</p>
     {spans.length?<div className="table-wrap"><table><thead><tr>
       <th scope="col">Agent</th><th scope="col">Trace</th><th scope="col">Span / parent</th>
-      <th scope="col">Phase</th><th scope="col">Outcome</th><th scope="col">Duration</th><th scope="col">Occurred UTC</th>
+      <th scope="col">Phase</th><th scope="col">Outcome</th><th scope="col">Duration</th><th scope="col">Occurred</th>
     </tr></thead><tbody>{spans.map(x=><tr key={x.span_id}>
       <td>{x.agent_ref}</td><td className="mono">{x.trace_id.slice(0,8)}</td>
       <td className="mono">{x.span_id.slice(0,8)} / {x.parent_span_id?.slice(0,8)||"root"}</td>
       <td>{x.phase}</td><td>{x.outcome}</td><td>{(x.elapsed_us/1000).toFixed(2)} ms</td>
-      <td>{new Date(x.occurred_at).toLocaleString("en-GB",{timeZone:"UTC"})}</td>
+      <td>{formatUtc(x.occurred_at)}</td>
     </tr>)}</tbody></table></div>
     :<div className="info-text">No instrumented AI agent spans have been reported. An empty feed does not establish safety.</div>}
   </section>;

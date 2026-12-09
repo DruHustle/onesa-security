@@ -6,6 +6,7 @@ import {safeReturnPath} from "../../lib/sign-in";
 import {securityApi} from "../../lib/server-api";
 import {canOpenSection, hasAnalystAccess, featureSignInPath, sections} from "../../lib/nav";
 import {Shell, SectionHeader, EmptyState, Warning, WorkspaceAccess} from "../../components/Shell";
+import {renewEndedSession} from "../../lib/session-renewal";
 import {ApiWarning} from "../../components/ApiWarning";
 import {AgentTraceLive} from "../../components/AgentTraceLive";
 import {GuardrailTester} from "../../components/GuardrailTester";
@@ -44,7 +45,10 @@ export default async function SectionPage({params}: {params: Promise<{section: s
   if (!session) redirect(featureSignInPath(found.slug));
   const here = safeReturnPath("/" + found.slug);
   const access = await securityApi<{role: string; organization_name?: string | null}>("/v1/overview");
-  if (!access.ok) return <WorkspaceAccess message={access.error} requirement={access.requirement} returnTo={here} retry={access.status >= 500}/>;
+  if (!access.ok) {
+    await renewEndedSession(access, here);
+    return <WorkspaceAccess message={access.error} requirement={access.requirement} returnTo={here} retry={access.status >= 500}/>;
+  }
   if (!canOpenSection(found, access.data.role)) {
     return <WorkspaceAccess message="Your organization role does not permit access to this section." returnTo="/"/>;
   }

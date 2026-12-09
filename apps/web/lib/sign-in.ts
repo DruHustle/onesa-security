@@ -28,17 +28,42 @@ export function requirementPath(requirement: AccessRequirement, returnTo: string
   return signInPath(returnTo, {mfa: requirement === "mfa"});
 }
 
+// Portal's API issues no refresh token, so the access token ends after minutes
+// while the Onesa sign-in itself (one verified code lasts 8 hours) is still valid.
+// A page that finds the token ended renews once with prompt=none; this short-lived
+// guard cookie stops a second attempt so a failed renewal shows "Sign in again".
+export const RENEWAL_GUARD_COOKIE = "onesa_security_renewing";
+export const RENEWAL_GUARD_SECONDS = 120;
+
+export function renewalPath(returnTo: string) {
+  return "/session/renew?" + new URLSearchParams({returnTo: safeReturnPath(returnTo)});
+}
+
+export function silentSignInPath(returnTo: string) {
+  return "/auth/login?" + new URLSearchParams({prompt: "none", returnTo: safeReturnPath(returnTo)});
+}
+
+// OIDC errors that only mean "a silent sign-in needs the user": not a refusal.
+const silentSignInFailures = new Set(["login_required", "interaction_required", "consent_required", "account_selection_required"]);
+
+function sameSitePath(returnTo: string | undefined, base: URL) {
+  const resumed = new URL(returnTo || "/", base);
+  return resumed.origin === base.origin ? resumed.pathname + resumed.search + resumed.hash : "/";
+}
+
 export function callbackResumePath({failed, oauthCode, returnTo, base}: {
   failed: boolean; oauthCode?: string; returnTo?: string; base: URL;
 }) {
   if (failed) {
     if (returnTo === registrationReviewPath) return registrationReviewPath;
+    // A silent renewal that needs the user goes back to the page, which then
+    // offers "Sign in again" (the renewal guard prevents another attempt).
+    if (oauthCode && silentSignInFailures.has(oauthCode)) return sameSitePath(returnTo, base);
     // Onesa Identity denies the login when the account has no Security grant
     // or a required factor was not completed.
     return oauthCode === "access_denied" ? "/?sign-in=denied" : "/?sign-in=retry";
   }
-  const resumed = new URL(returnTo || "/", base);
-  return resumed.origin === base.origin ? resumed.pathname + resumed.search + resumed.hash : "/";
+  return sameSitePath(returnTo, base);
 }
 
 // The SDK calls onCallback with an empty context when the sign-in transaction

@@ -106,6 +106,10 @@ async function assertFailsClosed({get, root}) {
     const target=new URL(restricted.headers.get("location"),root);
     assert.equal(target.pathname + target.search,"/?sign-in=unavailable", deepLink);
   }
+  const renewal = await get("/session/renew?returnTo=%2Fvulnerabilities", "text/html");
+  assert.equal(renewal.status, 303, "Silent renewal must not start without identity");
+  assert.equal(new URL(renewal.headers.get("location"), root).search, "?sign-in=unavailable");
+  assert.equal(renewal.headers.get("set-cookie"), null);
   const missing = await get("/no-such-page", "text/html");
   assert.equal(missing.status, 404);
   assert.match(await missing.text(), /Page not found/);
@@ -123,7 +127,7 @@ try {
   }, assertFailsClosed);
   assert.match(misconfigured, /sign-in is misconfigured/);
   assert.doesNotMatch(misconfigured, /smoke-not-a-secret|smoke-client/);
-  console.log("Runtime checks PASS (unconfigured and misconfigured identity): health, fail-closed readiness, no sign-in, browser sign-in explanation, denied data API, safe landing, deep links, 404, headers");
+  console.log("Runtime checks PASS (unconfigured and misconfigured identity): health, fail-closed readiness, no sign-in, browser sign-in explanation, denied data API, safe landing, deep links, no silent renewal, 404, headers");
 } catch (error) {
   console.error("Next.js runtime smoke failed:", error?.message ?? error);
   process.exitCode = 1;

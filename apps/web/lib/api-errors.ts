@@ -1,6 +1,7 @@
 import type {AccessRequirement} from "./sign-in";
 
-export type ApiFailure = {ok: false; status: number; error: string; requirement?: AccessRequirement};
+// renewable: the access token ended while the sign-in may still be valid.
+export type ApiFailure = {ok: false; status: number; error: string; requirement?: AccessRequirement; renewable?: true};
 
 // Map Security API refusals to plain guidance. Only fixed, reviewed sentences are
 // shown: upstream text is matched against known API details and never echoed.
@@ -32,7 +33,7 @@ export function describeApiFailure(status: number, detail: unknown, authRequirem
   return {ok: false, status, error: "Onesa Security is temporarily unavailable. Try again in a moment."};
 }
 
-export const sessionEnded: ApiFailure = {ok: false, status: 401, requirement: "signin",
+export const sessionEnded: ApiFailure = {ok: false, status: 401, requirement: "signin", renewable: true,
   error: "Your Onesa session has ended. Sign in again to continue."};
 export const serviceUnavailable: ApiFailure = {ok: false, status: 503,
   error: "Onesa Security is temporarily unavailable. Try again in a moment."};

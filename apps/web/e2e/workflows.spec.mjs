@@ -136,7 +136,7 @@ test("the Onesa Security lockup reads as one name and keeps one line", async ({b
   async function expectLockup(page, lockup) {
     const word = lockup.locator(".lockup-word");
     const small = word.locator("small");
-    await expect(word).toHaveText("onesasecurity");
+    await expect(word).toHaveText("onesa security");
     expect(await small.evaluate(e => [getComputedStyle(e).display, getComputedStyle(e).verticalAlign])).toEqual(["inline", "baseline"]);
     const [mark, wordBox, smallBox] = await Promise.all([lockup.locator(".lockup-mark").boundingBox(), word.boundingBox(), small.boundingBox()]);
     // Mark, "onesa" and "security" left to right on one line, without overflowing the screen.

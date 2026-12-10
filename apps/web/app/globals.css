@@ -106,7 +106,7 @@ h3 { font-size: .98rem; }
 .lockup-mark { flex: none; width: .78em; height: .78em; border-radius: 28%; background: linear-gradient(135deg, #51e7b6, #2477ab); color: #06151b; display: grid; place-items: center; }
 .lockup-mark svg { width: 100%; height: 100%; display: block; }
 .lockup-word { font-weight: 800; letter-spacing: -.03em; }
-.lockup-word small { font-size: .43em; font-weight: 400; letter-spacing: 0; margin-left: .6em; color: var(--brand-product); }
+.lockup-word small { font-size: .43em; font-weight: 400; letter-spacing: 0; color: var(--brand-product); }
 /* The lockup scales down with its container (container query units) so it never wraps
    or overflows, even at 320 px or with 200% text size; it never grows past its rem size. */
 .sidebar, .welcome { container-type: inline-size; }

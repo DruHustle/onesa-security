@@ -39,6 +39,10 @@ export function renewalPath(returnTo: string) {
   return "/session/renew?" + new URLSearchParams({returnTo: safeReturnPath(returnTo)});
 }
 
+// Set just before sign-out so the welcome page can confirm it once.
+export const SIGNED_OUT_COOKIE = "onesa_security_signed_out";
+export const SIGNED_OUT_SECONDS = 60;
+
 // A silent renewal comes back through this route, so the callback can tell it
 // apart from an interactive sign-in by its return path alone.
 export const RENEWAL_RESUME_PATH = "/session/resume";

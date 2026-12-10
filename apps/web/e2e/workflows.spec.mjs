@@ -1,0 +1,133 @@
+// The core jobs, pressing the same buttons a member would, against the real API on fixture data.
+import {expect, test} from "@playwright/test";
+import {announcement, expectAccessible, phone, signIn} from "./helpers.mjs";
+
+test.describe.configure({mode: "serial"});
+
+test("a first visit explains the product and offers sign-in", async ({page}) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", {level: 1})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "What you can do"})).toBeVisible();
+  await expect(page.getByRole("link", {name: "Sign in", exact: true})).toHaveAttribute("href", /\/auth\/login/);
+  await expect(page.getByRole("link", {name: "Create an account"})).toBeVisible();
+});
+
+test("an analyst sees what needs attention and goes straight to it", async ({page}) => {
+  await signIn(page, "analyst");
+  await expect(page.getByRole("heading", {name: "Security overview"})).toBeVisible();
+  await expect(page.getByText("3 alerts need action", {exact: true})).toBeVisible();
+  await expect(page.getByText("4 weaknesses to review", {exact: true})).toBeVisible();
+  await page.getByRole("link", {name: /Systems reporting/}).click();
+  await expect(page).toHaveURL(/\/assets-endpoints$/);
+  await expect(page.getByText("finance-07").first()).toBeVisible();
+});
+
+test("an analyst investigates and closes an alert, and finds it under Closed", async ({page}) => {
+  await signIn(page, "analyst", {returnTo: "/security-operations"});
+  await expect(page.getByRole("link", {name: /Needs action/})).toHaveAttribute("aria-current", "page");
+  const alert = page.getByRole("article").filter({hasText: "Repeated authentication failures"});
+  await alert.getByRole("button", {name: "Start investigation"}).click();
+  await expect(announcement(page)).toContainText("Investigation started. You are the investigator.");
+  await expect(alert).toContainText("Investigator: you");
+  await alert.locator("summary", {hasText: /evidence event/}).click();
+  await expect(alert.getByText("Failed sign-in").first()).toBeVisible();
+  await expectAccessible(page, "alert with evidence open");
+  await expect(alert.getByRole("button", {name: "Close alert"})).toBeDisabled();
+  await alert.getByLabel("What did you find?").fill("Password spraying from one address; account locked and reset.");
+  await alert.getByRole("button", {name: "Close alert"}).click();
+  await expect(announcement(page)).toContainText("Alert closed. Find it under Closed.");
+  await page.getByRole("link", {name: /^Closed/}).click();
+  const closed = page.getByRole("article").filter({hasText: "Repeated authentication failures"});
+  await expect(closed).toContainText("Outcome: Password spraying from one address");
+  await expect(closed.getByRole("button", {name: "Reopen investigation"})).toBeVisible();
+});
+
+test("an analyst records a weakness review without a preselected outcome", async ({page}) => {
+  await signIn(page, "analyst", {returnTo: "/vulnerabilities"});
+  const finding = page.getByRole("article").filter({hasText: "Outdated OpenSSL package"});
+  await finding.locator("summary", {hasText: "Record a review"}).click();
+  for (const radio of await finding.getByRole("radio").all()) await expect(radio).not.toBeChecked();
+  await expectAccessible(page, "review form open");
+  const save = finding.getByRole("button", {name: "Save review"});
+  await expect(save).toBeDisabled();
+  await finding.getByRole("radio", {name: /Risk accepted/}).check();
+  await finding.getByLabel("Evidence reference").fill("ticket-4411");
+  await finding.getByLabel("Note", {exact: true}).fill("Vendor patch is scheduled for the January window.");
+  await save.click();
+  await expect(announcement(page)).toContainText("Review recorded: Risk accepted for “Outdated OpenSSL package”.");
+  await page.getByRole("link", {name: /^Reviewed/}).click();
+  await expect(page.getByRole("article").filter({hasText: "Outdated OpenSSL package"})).toBeVisible();
+});
+
+test("a fix plan goes from analyst to owner, and the owner's note survives the multi-factor check", async ({browser}) => {
+  const analystContext = await browser.newContext();
+  const analyst = await analystContext.newPage();
+  await signIn(analyst, "analyst", {returnTo: "/security-upgrades"});
+  await expectAccessible(analyst, "propose form");
+  await analyst.getByLabel("Weakness to fix").selectOption({label: "CRITICAL · Remote desktop exposed without network level authentication"});
+  await analyst.getByLabel("Type of change").selectOption("configuration_hardening");
+  await analyst.getByLabel("What would change").fill("Require network level authentication for RDP on finance-07.");
+  await analyst.getByLabel("Impact and maintenance window").fill("One reboot in the Tuesday maintenance window; users reconnect.");
+  await analyst.getByLabel("How to undo it").fill("Revert the policy link and reboot; restore takes ten minutes.");
+  await analyst.getByRole("button", {name: "Submit for owner review"}).click();
+  await expect(announcement(analyst)).toContainText("Plan submitted.");
+  await analystContext.close();
+
+  // The owner last verified 10 minutes ago: reading works, deciding needs a fresh check.
+  const ownerContext = await browser.newContext();
+  const owner = await ownerContext.newPage();
+  await signIn(owner, "owner1", {mfa: "stale"});
+  await expect(owner.getByText("1 fix plan waits for your decision", {exact: true})).toBeVisible();
+  await owner.getByRole("link", {name: /^Decide/}).click();
+  await expect(owner).toHaveURL(/\/security-upgrades$/);
+  const plan = owner.getByRole("article").filter({hasText: "Require network level authentication for RDP"});
+  await expect(plan).toContainText("Fixes: Remote desktop exposed without network level authentication");
+  const reason = "Checked impact and rollback with the IT lead.";
+  await plan.getByLabel("Reason for your decision").fill(reason);
+  await plan.getByRole("button", {name: "Approve plan"}).click();
+  await plan.getByRole("link", {name: "Verify with multi-factor authentication"}).click();
+  await expect(owner.getByText("Multi-factor check requested")).toBeVisible();
+  await owner.getByRole("button", {name: "owner1", exact: true}).click();
+  await expect(owner).toHaveURL(/\/security-upgrades$/);
+  const back = owner.getByRole("article").filter({hasText: "Require network level authentication for RDP"});
+  await expect(back.getByLabel("Reason for your decision")).toHaveValue(reason);
+  await back.getByRole("button", {name: "Approve plan"}).click();
+  await expect(announcement(owner)).toContainText("Plan approved.");
+  const decided = owner.locator("section").filter({has: owner.getByRole("heading", {name: "Decided plans"})});
+  await expect(decided).toContainText(`Approved by you: ${reason}`);
+  await ownerContext.close();
+});
+
+test("an AI check explains its decision in plain words", async ({page}) => {
+  await signIn(page, "analyst", {returnTo: "/ai-security"});
+  await page.getByRole("button", {name: "Prompt injection"}).click();
+  await page.getByRole("button", {name: "Run check"}).click();
+  await expect(page.getByText("Blocked", {exact: true})).toBeVisible();
+  await expect(page.getByText(/attempt to override the AI’s instructions/)).toBeVisible();
+  await expectAccessible(page, "AI check result");
+});
+
+test("a viewer is told what they can do instead of meeting dead ends", async ({page}) => {
+  await signIn(page, "viewer", {mfa: "none", returnTo: "/security-operations"});
+  await expect(page.getByText("You have view-only access.")).toBeVisible();
+  await expect(page.getByRole("button", {name: "Start investigation"})).toHaveCount(0);
+  await page.goto("/ai-agent-traces");
+  await expect(page.getByRole("heading", {name: "Your role can’t open this section"})).toBeVisible();
+  await expect(page.getByText("analysts, administrators and owners")).toBeVisible();
+  await page.getByRole("link", {name: "Go to the overview"}).click();
+  await expect(page.getByRole("heading", {name: "Security overview"})).toBeVisible();
+});
+
+test("an account without the product grant can request access", async ({page}) => {
+  await page.setViewportSize(phone);
+  await signIn(page, "nogrant");
+  await expect(page.getByRole("heading", {name: "Onesa Security access needed"})).toBeVisible();
+  await expect(page.getByRole("link", {name: "Request Onesa Security access"})).toHaveAttribute("href", "https://account.onesa.eu/account#product-access");
+});
+
+test("signing out confirms it and offers sign-in again", async ({page}) => {
+  await signIn(page, "analyst");
+  await page.getByRole("link", {name: "Sign out"}).click();
+  await expect(page.getByText("You have signed out of Onesa Security.")).toBeVisible();
+  await expect(page.getByRole("link", {name: "Sign in", exact: true})).toBeVisible();
+});

@@ -3,32 +3,32 @@ import { featureSignInPath } from "../lib/nav";
 
 const features = [
   {
-    slug: "ai-security",
-    name: "AI security",
-    description: "Inspect authorized AI content against your organization’s guardrail policy.",
-    example: "Review whether an example prompt contains information that should be redacted.",
-    action: "Sign in to inspect AI content",
-  },
-  {
-    slug: "assets-endpoints",
-    name: "Asset inventory",
-    description: "See which systems enrolled collectors have reported to your organization.",
-    example: "Check when a sample workstation last reported inventory.",
-    action: "Sign in to view assets",
-  },
-  {
     slug: "security-operations",
-    name: "Alert investigation",
-    description: "Follow an alert back to its source events and record what the investigation found.",
-    example: "Review a sample alert for repeated sign-in failures.",
+    name: "Investigate alerts",
+    description: "See alerts raised from your systems’ security events, follow each one back to the events behind it, and record what you found.",
+    example: "Several failed sign-ins for one user within five minutes.",
     action: "Sign in to investigate alerts",
   },
   {
+    slug: "vulnerabilities",
+    name: "Review weaknesses",
+    description: "Work through weaknesses your collectors report, most severe first, and record each outcome with its evidence.",
+    example: "Remote desktop open without network-level authentication.",
+    action: "Sign in to review weaknesses",
+  },
+  {
     slug: "security-upgrades",
-    name: "Remediation review",
-    description: "Document a proposed change, its impact and its rollback plan for a second reviewer.",
-    example: "Prepare a sample update proposal for approval.",
-    action: "Sign in to review remediation",
+    name: "Plan fixes with a second approver",
+    description: "Write down a proposed change, its impact and how to roll it back. A different owner approves or rejects it; nothing runs automatically.",
+    example: "A configuration change scheduled for a maintenance window.",
+    action: "Sign in to plan fixes",
+  },
+  {
+    slug: "ai-security",
+    name: "Check AI prompts",
+    description: "Test text against your organization’s AI guardrail policy before it reaches a model.",
+    example: "A prompt that tries to override instructions or contains an email address.",
+    action: "Sign in to check AI prompts",
   },
 ] as const;
 
@@ -42,37 +42,38 @@ export const signInNoticeText: Record<SignInNotice, string> = {
 
 const signUpHref = "https://account.onesa.eu/register?" + new URLSearchParams({product: "security", platform: "web", audience: "user"});
 
-export function SecurityWelcome({registrationReturned, signInNotice}: {registrationReturned?: boolean; signInNotice?: SignInNotice} = {}) {
+export function SecurityWelcome({registrationReturned, signInNotice, signedOut}: {registrationReturned?: boolean; signInNotice?: SignInNotice; signedOut?: boolean} = {}) {
   return (
     <main className="welcome" id="main-content">
       <div className="welcome-inner welcome-tour">
         <div className="brand-icon big" aria-hidden="true">O</div>
         <h1>Onesa Security</h1>
-        <p>Investigate security events, track reported assets and review proposed remediation. Sign in with an approved Onesa Security account to access your organization’s workspace.</p>
+        <p>Investigate alerts, review weaknesses and plan fixes for your organization’s systems, using only what your own connected sources report. Sign in with an approved Onesa account to open your organization’s workspace.</p>
+        {signedOut && !signInNotice && <p className="notice info" role="status">You have signed out of Onesa Security.</p>}
         {registrationReturned && <p className="notice" role="status">Your organization must approve Security access. If you requested access, wait for your administrator to review it.</p>}
         {signInNotice && (identityConfigured || signInNotice === "unavailable") && <p className="notice" role="status">{signInNoticeText[signInNotice]}</p>}
         {identityConfigured ? (
           <div className="welcome-actions">
             <a className="primary-link" href="/auth/login">Sign in</a>
-            <a href={signUpHref}>Sign up</a>
+            <a className="secondary-link" href={signUpHref}>Create an account</a>
           </div>
         ) : (
           signInNotice !== "unavailable" && <div className="notice" role="status">Sign-in to Onesa Security is not open yet.</div>
         )}
         <section aria-labelledby="welcome-features">
-          <h2 id="welcome-features">Features</h2>
+          <h2 id="welcome-features">What you can do</h2>
           <div className="panel-grid">
             {features.map(({ slug, name, description, example, action }) => (
               <article className="panel welcome-feature" key={slug}>
                 <h3>{name}</h3>
                 <p>{description}</p>
-                <p className="muted"><strong>Example</strong> {example}</p>
+                <p className="muted"><strong>For example:</strong> {example}</p>
                 {identityConfigured && <a href={featureSignInPath(slug)}>{action}</a>}
               </article>
             ))}
           </div>
         </section>
-        <p className="welcome-footnote">Onesa Security shows only data reported by your organization’s authorized sources. Modules that are not ready are labeled as planned. <a href="https://docs.onesa.eu">Documentation</a></p>
+        <p className="welcome-footnote">Onesa Security never shows sample or simulated data: an empty page means nothing has been reported yet. Features that are not ready are marked Planned. <a href="https://docs.onesa.eu">Documentation</a></p>
       </div>
     </main>
   );

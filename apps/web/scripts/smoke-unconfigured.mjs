@@ -89,7 +89,7 @@ async function assertFailsClosed({get, root}) {
   const html=await page.text();
   assert.match(html, /Sign-in to Onesa Security is not open yet/);
   assert.match(html, /<h1>Onesa Security<\/h1>/);
-  assert.match(html, /<h3>Alert investigation<\/h3>/);
+  assert.match(html, /<h3>Investigate alerts<\/h3>/);
   assert.doesNotMatch(html, /href="\/auth\/login/);
   assert.doesNotMatch(html, /https:\/\/account\.onesa\.eu\/register\?product=security/);
   assert.doesNotMatch(html, /<h1>Security command center<\/h1>/);

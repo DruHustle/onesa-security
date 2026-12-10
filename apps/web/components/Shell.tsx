@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {BrandLockup} from "./BrandLockup";
 import { canOpenSection, sections } from "../lib/nav";
 import { requirementPath, type AccessRequirement } from "../lib/sign-in";
 import { requestAccessHref } from "../lib/api-errors";
@@ -18,7 +19,7 @@ export function Shell({children, active, name, role, organization}: {children: R
   return (
     <div className="shell">
       <aside className="sidebar">
-        <Link className="brand" href="/"><span className="brand-icon" aria-hidden="true">O</span><span className="brand-name"><strong>Onesa</strong> <small>Security</small></span></Link>
+        <BrandLockup href="/"/>
         <div className="tenant-box"><span className="tenant-label">Organization</span><strong>{organization || "Your organization"}</strong><span className="tenant-verified"><span className="status-dot" aria-hidden="true"/>Your role: {roleLabel(role)}</span></div>
         <nav aria-label="Security navigation">
           {available.map((s, i) => <div key={s.slug}>
@@ -58,8 +59,7 @@ export function WorkspaceAccess({message, title = "Onesa Security workspace", re
   return (
     <main className="welcome" id="main-content">
       <div className="welcome-inner">
-        <div className="brand-icon big" aria-hidden="true">O</div>
-        <p className="eyebrow">Onesa Security</p>
+        <BrandLockup/>
         <h1>{title}</h1>
         <p>{message}</p>
         <div className="welcome-actions">

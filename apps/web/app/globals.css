@@ -16,6 +16,7 @@
   --text-2: #c9dae8;
   --muted: #97aabd;
   --accent: #5eddb9;
+  --brand-product: #a8ecd8;
   --accent2: #155943;
   --on-accent: #05231b;
   --active-bg: rgba(94, 221, 185, .10);
@@ -52,6 +53,7 @@
     --text-2: #2c4557;
     --muted: #4f687d;
     --accent: #08745f;
+    --brand-product: #066a57;
     --accent2: #82c4b3;
     --on-accent: #ffffff;
     --active-bg: #cce9df;
@@ -99,12 +101,17 @@ h3 { font-size: .98rem; }
 /* Shell */
 .shell { display: flex; min-height: 100vh; }
 .sidebar { width: 267px; flex-shrink: 0; position: sticky; top: 0; height: 100vh; background: var(--sidebar); border-right: 1px solid var(--line); padding: 26px 17px; display: flex; flex-direction: column; overflow-y: auto; }
-.brand { display: flex; gap: 11px; align-items: center; padding: 0 9px 20px; text-decoration: none !important; }
-.brand-icon { background: linear-gradient(135deg, #51e7b6, #2477ab); width: 35px; height: 35px; border-radius: 11px; color: #06151b; display: grid; place-items: center; font-size: 23px; font-weight: 900; box-shadow: 0 0 0 4px rgba(85, 214, 181, .07); }
-.brand-icon.big { width: 60px; height: 60px; font-size: 39px; margin-bottom: 25px; }
-.brand-name { display: grid; line-height: 1.1; letter-spacing: .16em; text-transform: uppercase; }
-.brand-name strong { font-size: .95rem; }
-.brand-name small { font-size: .58rem; letter-spacing: .24em; color: var(--accent); margin-top: 3px; font-weight: 700; }
+/* Onesa brand lockup (owner standard): mark + "onesa" + small product name on one baseline. */
+.lockup { --lockup-size: 1.6rem; display: inline-flex; align-items: center; gap: .28em; width: max-content; max-width: 100%; font-size: var(--lockup-size); line-height: 1; color: var(--text); text-decoration: none !important; white-space: nowrap; }
+.lockup-mark { flex: none; width: .78em; height: .78em; border-radius: 28%; background: linear-gradient(135deg, #51e7b6, #2477ab); color: #06151b; display: grid; place-items: center; }
+.lockup-mark svg { width: 100%; height: 100%; display: block; }
+.lockup-word { font-weight: 800; letter-spacing: -.03em; }
+.lockup-word small { font-size: .43em; font-weight: 400; letter-spacing: 0; margin-left: .6em; color: var(--brand-product); }
+/* The lockup scales down with its container (container query units) so it never wraps
+   or overflows, even at 320 px or with 200% text size; it never grows past its rem size. */
+.sidebar, .welcome { container-type: inline-size; }
+.sidebar > .lockup { --lockup-size: min(1.6rem, 13cqi); margin: 0 9px 20px; }
+.welcome .lockup { --lockup-size: min(2.4rem, 14cqi); margin-bottom: 25px; }
 .tenant-box { border: 1px solid var(--line); background: var(--panel); padding: 13px; border-radius: 11px; display: grid; gap: 3px; margin: 4px 5px 13px; }
 .tenant-box strong { font-size: .8rem; }
 .tenant-label { font-size: .66rem; letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
@@ -251,7 +258,7 @@ tbody tr:last-child td { border-bottom: 0; }
   .sidebar-bottom, .tenant-label { display: none; }
   .tenant-box { margin: 6px 0 10px; padding: 9px 12px; }
   .nav-item { white-space: nowrap; }
-  .brand { padding-bottom: 6px; }
+  .sidebar > .lockup { margin-bottom: 8px; }
   .topbar { height: 52px; padding: 0 16px; }
   .session-name { display: none; }
   .content { padding: 24px 16px; }

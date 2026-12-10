@@ -131,3 +131,35 @@ test("signing out confirms it and offers sign-in again", async ({page}) => {
   await expect(page.getByText("You have signed out of Onesa Security.")).toBeVisible();
   await expect(page.getByRole("link", {name: "Sign in", exact: true})).toBeVisible();
 });
+
+test("the Onesa Security lockup reads as one name and keeps one line", async ({browser}) => {
+  async function expectLockup(page, lockup) {
+    const word = lockup.locator(".lockup-word");
+    const small = word.locator("small");
+    await expect(word).toHaveText("onesasecurity");
+    expect(await small.evaluate(e => [getComputedStyle(e).display, getComputedStyle(e).verticalAlign])).toEqual(["inline", "baseline"]);
+    const [mark, wordBox, smallBox] = await Promise.all([lockup.locator(".lockup-mark").boundingBox(), word.boundingBox(), small.boundingBox()]);
+    // Mark, "onesa" and "security" left to right on one line, without overflowing the screen.
+    expect(mark.x + mark.width).toBeLessThanOrEqual(wordBox.x + 1);
+    expect(smallBox.y).toBeGreaterThanOrEqual(wordBox.y - 1);
+    expect(smallBox.y + smallBox.height).toBeLessThanOrEqual(wordBox.y + wordBox.height + 1);
+    expect(smallBox.x + smallBox.width).toBeLessThanOrEqual(page.viewportSize().width);
+    expect(await lockup.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  }
+  const narrow = {width: 320, height: 640};
+  for (const viewport of [{width: 1440, height: 900}, phone, narrow]) {
+    for (const textSize of ["100%", "200%"]) {
+      const context = await browser.newContext({viewport});
+      const page = await context.newPage();
+      await page.goto("/");
+      await page.addStyleTag({content: `html { font-size: ${textSize} !important; }`});
+      await expectLockup(page, page.locator(".lockup"));
+      await signIn(page, "analyst");
+      await page.addStyleTag({content: `html { font-size: ${textSize} !important; }`});
+      const header = page.getByRole("link", {name: "Onesa Security", exact: true});
+      await expect(header).toHaveAttribute("href", "/");
+      await expectLockup(page, header);
+      await context.close();
+    }
+  }
+});

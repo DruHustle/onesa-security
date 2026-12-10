@@ -1,5 +1,6 @@
 import { identityConfigured } from "../lib/auth0";
 import { featureSignInPath } from "../lib/nav";
+import {BrandLockup} from "./BrandLockup";
 
 const features = [
   {
@@ -46,7 +47,7 @@ export function SecurityWelcome({registrationReturned, signInNotice, signedOut}:
   return (
     <main className="welcome" id="main-content">
       <div className="welcome-inner welcome-tour">
-        <div className="brand-icon big" aria-hidden="true">O</div>
+        <BrandLockup decorative/>
         <h1>Onesa Security</h1>
         <p>Investigate alerts, review weaknesses and plan fixes for your organization’s systems, using only what your own connected sources report. Sign in with an approved Onesa account to open your organization’s workspace.</p>
         {signedOut && !signInNotice && <p className="notice info" role="status">You have signed out of Onesa Security.</p>}

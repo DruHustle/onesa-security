@@ -72,13 +72,13 @@ export default async function SectionPage({params, searchParams}: {params: Promi
   const canReview = hasAnalystAccess(role);
   const descriptions: Record<string,string> = {
     "ai-security": "Test prompts before a model sees them.",
-    "ai-agent-traces": "Your AI agents, step by step. Prompts and tool arguments are never collected.",
+    "ai-agent-traces": "Prompts and tool arguments are never collected.",
     "threat-detection": "Your systems’ signals, newest first.",
     "security-operations": "From first alert to final answer.",
     "assets-endpoints": "Every system that reports in, in one place.",
-    "vulnerabilities": "Real risks first. A report is not proof that a system was exploited.",
-    "security-upgrades": "Every fix, double-checked. A different owner approves or rejects each plan; nothing runs automatically.",
-    "compliance-reports": "Who did what, and when. This is not a compliance assessment or certification.",
+    "vulnerabilities": "A report is not proof that a system was exploited.",
+    "security-upgrades": "A different owner approves or rejects each plan; nothing runs automatically.",
+    "compliance-reports": "This is not a compliance assessment or certification.",
   };
   return <Shell {...shell}><SectionHeader kicker={found.live ? found.group : `${found.group} · Planned`} icon={found.slug} title={found.title} description={descriptions[section] || "This module is planned. It stays switched off until it can show results backed by real evidence."}/>
     {!found.live && <div className="panel"><EmptyState heading="Not available yet" body="Nothing on this page protects, connects to or reports on your systems. It will open once it has been built and independently tested." action={{href: "/", label: "Go to the overview"}}/></div>}

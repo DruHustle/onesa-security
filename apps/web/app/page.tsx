@@ -53,7 +53,7 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
     {name: "Collectors", value: data.collectors, text: "Enrolled collection identities"},
   ];
   return <Shell active="" name={session.user.name} role={data.role} organization={data.organization_name}>
-    <SectionHeader kicker="Overview" icon="overview" title="Security overview" description={`Where ${organization} needs you today. Only what your connected sources report.`}/>
+    <SectionHeader kicker="Overview" icon="overview" title="Security overview" description={`Where ${organization} needs you today, from what your connected sources report.`}/>
     <div className="header-trailing"><span className="data-chip">As of {formatUtc(new Date().toISOString())}</span><a href="/">Refresh</a><span>Your role: {roleLabel(data.role)}</span></div>
     {firstRun ? <GetStarted canReview={hasAnalystAccess(data.role)}/> : <section className="panel" aria-labelledby="attention-heading">
       <div className="panel-heading"><div><h2 id="attention-heading">Where you’re needed</h2><p>Open work across alerts, weaknesses and fix plans.</p></div></div>

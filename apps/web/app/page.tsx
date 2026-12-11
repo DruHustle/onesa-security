@@ -53,10 +53,10 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
     {name: "Collectors", value: data.collectors, text: "Enrolled collection identities"},
   ];
   return <Shell active="" name={session.user.name} role={data.role} organization={data.organization_name}>
-    <SectionHeader kicker="Overview" title="Security overview" description={`What needs attention in ${organization}, based only on what your connected sources report.`}/>
+    <SectionHeader kicker="Overview" title="Security overview" description={`Where ${organization} needs you today, drawn only from what your connected sources report.`}/>
     <div className="header-trailing"><span className="data-chip">As of {formatUtc(new Date().toISOString())}</span><a href="/">Refresh</a><span>Your role: {roleLabel(data.role)}</span></div>
     {firstRun ? <GetStarted canReview={hasAnalystAccess(data.role)}/> : <section className="panel" aria-labelledby="attention-heading">
-      <div className="panel-heading"><div><h2 id="attention-heading">Needs attention</h2><p>Open work across alerts, weaknesses and fix plans.</p></div></div>
+      <div className="panel-heading"><div><h2 id="attention-heading">Where you’re needed</h2><p>Open work across alerts, weaknesses and fix plans.</p></div></div>
       {!queuesLoaded ? <p className="info-text">Open work could not be loaded just now. Refresh the page to try again.</p>
         : items.length ? <ul className="attention-list">{items.map(item => <li key={item.key} className={`attention-item ${item.tone}`}>
           <div><strong>{item.title}</strong><span>{item.detail}</span></div>
@@ -69,7 +69,7 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
       const body = <><p>{card.name}</p><strong>{card.value.toLocaleString("en")}</strong><span>{card.text}</span></>;
       return card.href ? <Link className="metric metric-link" href={card.href} key={card.name}>{body}</Link> : <article className="metric" key={card.name}>{body}</article>;
     })}</div>
-    <section className="panel"><div className="panel-heading"><div><h2>What Onesa Security covers today</h2><p>So you know what an empty page does and does not mean.</p></div></div>
+    <section className="panel"><div className="panel-heading"><div><h2>What Onesa Security watches today</h2><p>So you know what an empty page does and does not mean.</p></div></div>
       <div className="info-list">
         <div><strong>Alerts</strong><span>Repeated failed sign-ins, privilege changes and persistence on endpoints, from {plural(data.collectors, "enrolled collector")}</span></div>
         <div><strong>Weaknesses</strong><span>Reported by collectors; Onesa Security does not scan systems itself</span></div>
@@ -82,7 +82,7 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
 
 function GetStarted({canReview}: {canReview: boolean}) {
   return <section className="panel" aria-labelledby="get-started-heading">
-    <div className="panel-heading"><div><h2 id="get-started-heading">Get started</h2><p>No data has been reported to this workspace yet. Nothing here is sample data.</p></div></div>
+    <div className="panel-heading"><div><h2 id="get-started-heading">Bring your workspace to life</h2><p>No data has been reported to this workspace yet. Nothing here is sample data.</p></div></div>
     <ol className="steps">
       <li><strong>Connect a collector to each system you want to watch.</strong><span>An administrator enrolls collectors through the Onesa Security API today; enrolling from this page is planned. Ask your Onesa contact for the collector guide.</span></li>
       <li><strong>Check that your systems appear.</strong><span>Each enrolled system shows on <Link href="/assets-endpoints">Assets &amp; Endpoints</Link> once it reports.</span></li>

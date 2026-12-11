@@ -1,8 +1,8 @@
 import type {Metadata} from "next";
 import "./globals.css";
 export const metadata: Metadata = {
-  title: {default: "Onesa Security | Control Plane", template: "%s | Onesa Security"},
-  description: "Onesa Security — authorized security visibility, guardrails and investigations",
+  title: {default: "Onesa Security | See what matters, act with confidence", template: "%s | Onesa Security"},
+  description: "Onesa Security turns what your own systems report into clear next steps: alerts to investigate, weaknesses to settle, fixes approved by a second person and AI prompts put to the test.",
   robots: {index: false, follow: false},
 };
 export const dynamic = "force-dynamic";

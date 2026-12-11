@@ -5,28 +5,28 @@ import {BrandLockup} from "./BrandLockup";
 const features = [
   {
     slug: "security-operations",
-    name: "Investigate alerts",
+    name: "Follow every alert to its source",
     description: "See alerts raised from your systems’ security events, follow each one back to the events behind it, and record what you found.",
     example: "Several failed sign-ins for one user within five minutes.",
     action: "Sign in to investigate alerts",
   },
   {
     slug: "vulnerabilities",
-    name: "Review weaknesses",
+    name: "Sort real risks from the noise",
     description: "Work through weaknesses your collectors report, most severe first, and record each outcome with its evidence.",
     example: "Remote desktop open without network-level authentication.",
     action: "Sign in to review weaknesses",
   },
   {
     slug: "security-upgrades",
-    name: "Plan fixes with a second approver",
+    name: "Fix with a second pair of eyes",
     description: "Write down a proposed change, its impact and how to roll it back. A different owner approves or rejects it; nothing runs automatically.",
     example: "A configuration change scheduled for a maintenance window.",
     action: "Sign in to plan fixes",
   },
   {
     slug: "ai-security",
-    name: "Check AI prompts",
+    name: "Put AI prompts to the test",
     description: "Test text against your organization’s AI guardrail policy before it reaches a model.",
     example: "A prompt that tries to override instructions or contains an email address.",
     action: "Sign in to check AI prompts",
@@ -47,9 +47,9 @@ export function SecurityWelcome({registrationReturned, signInNotice, signedOut}:
   return (
     <main className="welcome" id="main-content">
       <div className="welcome-inner welcome-tour">
-        <BrandLockup decorative/>
-        <h1>Onesa Security</h1>
-        <p>Investigate alerts, review weaknesses and plan fixes for your organization’s systems, using only what your own connected sources report. Sign in with an approved Onesa account to open your organization’s workspace.</p>
+        <BrandLockup/>
+        <h1>See what matters. Act with confidence.</h1>
+        <p>Onesa Security turns what your own systems report into clear next steps: alerts to investigate, weaknesses to settle and fixes your team signs off together. Sign in with an approved Onesa account to open your organization’s workspace.</p>
         {signedOut && !signInNotice && <p className="notice info" role="status">You have signed out of Onesa Security.</p>}
         {registrationReturned && <p className="notice" role="status">Your organization must approve Security access. If you requested access, wait for your administrator to review it.</p>}
         {signInNotice && (identityConfigured || signInNotice === "unavailable") && <p className="notice" role="status">{signInNoticeText[signInNotice]}</p>}
@@ -62,7 +62,7 @@ export function SecurityWelcome({registrationReturned, signInNotice, signedOut}:
           signInNotice !== "unavailable" && <div className="notice" role="status">Sign-in to Onesa Security is not open yet.</div>
         )}
         <section aria-labelledby="welcome-features">
-          <h2 id="welcome-features">What you can do</h2>
+          <h2 id="welcome-features">Four ways to stay in control</h2>
           <div className="panel-grid">
             {features.map(({ slug, name, description, example, action }) => (
               <article className="panel welcome-feature" key={slug}>

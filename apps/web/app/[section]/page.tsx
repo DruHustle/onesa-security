@@ -71,14 +71,14 @@ export default async function SectionPage({params, searchParams}: {params: Promi
   }
   const canReview = hasAnalystAccess(role);
   const descriptions: Record<string,string> = {
-    "ai-security": "Check text against your organization’s AI guardrail policy before it reaches a model.",
-    "ai-agent-traces": "Steps your instrumented AI agents report: what ran, how long it took and how it ended. Prompts and tool arguments are never collected.",
-    "threat-detection": "Security events your collectors have reported, newest first.",
-    "security-operations": "Alerts raised by detection rules. Investigate each one and record what you found.",
-    "assets-endpoints": "Systems your enrolled collectors have reported.",
-    "vulnerabilities": "Weaknesses your collectors report. A report is not proof that a system was exploited.",
-    "security-upgrades": "Fix plans for reported weaknesses. A different owner approves or rejects each plan; nothing runs automatically.",
-    "compliance-reports": "Evidence Onesa Security has recorded, and who did what. This is not a compliance assessment or certification.",
+    "ai-security": "Test any prompt against your guardrail policy before a model sees it.",
+    "ai-agent-traces": "Watch your instrumented AI agents work, step by step: what ran, how long it took and how it ended. Prompts and tool arguments are never collected.",
+    "threat-detection": "Your systems’ signals as they arrive, newest first.",
+    "security-operations": "From first alert to final answer: investigate each one and record what you found.",
+    "assets-endpoints": "Every system that reports in, in one place.",
+    "vulnerabilities": "Sort the real risks from the noise, most severe first. A report is not proof that a system was exploited.",
+    "security-upgrades": "Every fix, planned and double-checked. A different owner approves or rejects each plan; nothing runs automatically.",
+    "compliance-reports": "A clear record of who did what, and when. This is not a compliance assessment or certification.",
   };
   return <Shell {...shell}><SectionHeader kicker={found.live ? found.group : `${found.group} · Planned`} title={found.title} description={descriptions[section] || "This module is planned. It stays switched off until it can show results backed by real evidence."}/>
     {!found.live && <div className="panel"><EmptyState heading="Not available yet" body="Nothing on this page protects, connects to or reports on your systems. It will open once it has been built and independently tested." action={{href: "/", label: "Go to the overview"}}/></div>}

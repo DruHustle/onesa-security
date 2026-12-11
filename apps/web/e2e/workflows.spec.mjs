@@ -7,7 +7,7 @@ test.describe.configure({mode: "serial"});
 test("a first visit explains the product and offers sign-in", async ({page}) => {
   await page.goto("/");
   await expect(page.getByRole("heading", {level: 1})).toBeVisible();
-  await expect(page.getByRole("heading", {name: "What you can do"})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Four ways to stay in control"})).toBeVisible();
   await expect(page.getByRole("link", {name: "Sign in", exact: true})).toHaveAttribute("href", /\/auth\/login/);
   await expect(page.getByRole("link", {name: "Create an account"})).toBeVisible();
 });

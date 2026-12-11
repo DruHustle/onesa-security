@@ -17,6 +17,7 @@
   --muted: #97aabd;
   --accent: #5eddb9;
   --brand-product: #a8ecd8;
+  --icon-tile: rgba(94, 221, 185, .12);
   --accent2: #155943;
   --on-accent: #05231b;
   --active-bg: rgba(94, 221, 185, .10);
@@ -54,6 +55,7 @@
     --muted: #4f687d;
     --accent: #08745f;
     --brand-product: #066a57;
+    --icon-tile: rgba(8, 116, 95, .10);
     --accent2: #82c4b3;
     --on-accent: #ffffff;
     --active-bg: #cce9df;
@@ -229,7 +231,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .welcome { min-height: 100vh; display: grid; place-items: center; padding: 40px 18px; background: var(--welcome); }
 .welcome-inner { max-width: 690px; text-align: left; }
 .welcome-tour { width: min(100%, 880px); max-width: 880px; }
-.welcome h1 { font-size: clamp(2.2rem, 5.5vw, 4.2rem); margin: 15px 0; letter-spacing: -.025em; }
+.welcome h1 { font-size: clamp(2.1rem, 5vw, 3.4rem); margin: 15px 0; letter-spacing: -.025em; }
 .welcome p { color: var(--muted); font-size: 1.05rem; }
 .welcome-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 14px; margin: 1.5rem 0 2rem; }
 .primary-link, .primary-button, .secondary-link { display: inline-flex; align-items: center; min-height: 44px; padding: 11px 22px; border-radius: 9px; font-weight: 800; font-size: 1rem; text-decoration: none !important; }
@@ -333,3 +335,23 @@ details > summary { cursor: pointer; }
   .attention-link { justify-content: center; }
   .toast-region { left: 16px; right: 16px; bottom: 16px; }
 }
+
+/* Visual welcome and section headers: our own line icons and the hero illustration (no stock art). */
+.icon { width: 1em; height: 1em; display: block; }
+.section-title { display: flex; align-items: center; gap: 14px; }
+.section-icon, .feature-icon { flex: none; display: grid; place-items: center; background: var(--icon-tile); color: var(--accent); }
+.section-icon { width: 46px; height: 46px; border-radius: 13px; font-size: 24px; }
+.feature-icon { width: 48px; height: 48px; border-radius: 14px; font-size: 26px; margin-bottom: 14px; }
+.welcome-hero { display: grid; gap: 24px; align-items: center; margin-bottom: 12px; }
+.welcome p.welcome-lead { font-size: 1.2rem; color: var(--text-2); margin: 0; }
+.welcome p.welcome-access { font-size: .9rem; margin: -1rem 0 0; }
+.hero-art { width: 100%; max-width: 360px; height: auto; justify-self: center; }
+.hero-ring { fill: none; stroke: var(--accent); stroke-opacity: .35; stroke-width: 1.5; stroke-dasharray: 4 6; }
+.hero-ring.faint { stroke-opacity: .18; }
+.hero-link { stroke: var(--accent); stroke-opacity: .3; stroke-width: 1.5; }
+.hero-node { fill: var(--panel); stroke: var(--line); }
+.hero-node-icon { color: var(--accent); }
+.welcome-feature h3 { margin-top: 0; }
+@container (min-width: 820px) { .welcome-hero { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); } }
+@container (max-width: 420px) { .hero-art { max-width: 230px; } }
+@media (max-width: 420px) { .section-icon { width: 40px; height: 40px; font-size: 21px; } }

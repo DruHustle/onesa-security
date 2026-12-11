@@ -1,5 +1,6 @@
 import Link from "next/link";
 import {BrandLockup} from "./BrandLockup";
+import {Icon} from "./Icons";
 import { canOpenSection, sections } from "../lib/nav";
 import { requirementPath, type AccessRequirement } from "../lib/sign-in";
 import { requestAccessHref } from "../lib/api-errors";
@@ -42,8 +43,10 @@ export function Shell({children, active, name, role, organization}: {children: R
   );
 }
 
-export function SectionHeader({kicker, title, description}: {kicker: string; title: string; description: string}) {
-  return <div className="section-head"><div className="eyebrow">{kicker}</div><h1>{title}</h1><p className="description">{description}</p></div>;
+export function SectionHeader({kicker, title, description, icon}: {kicker: string; title: string; description: string; icon?: string}) {
+  return <div className="section-head"><div className="eyebrow">{kicker}</div>
+    <div className="section-title">{icon && <span className="section-icon"><Icon name={icon}/></span>}<h1>{title}</h1></div>
+    <p className="description">{description}</p></div>;
 }
 
 export function EmptyState({heading, body, action}: {heading: string; body: string; action?: {href: string; label: string}}) {

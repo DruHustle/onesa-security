@@ -65,22 +65,22 @@ export default async function SectionPage({params, searchParams}: {params: Promi
   const shell = {active: section, name: session.user.name, role, organization: access.data.organization_name};
   if (!canOpenSection(found, role)) {
     // Keep the workspace around a refusal so the member can carry on elsewhere.
-    return <Shell {...shell}><SectionHeader kicker={found.group} title={found.title} description="This section is not part of your role."/>
+    return <Shell {...shell}><SectionHeader kicker={found.group} icon={found.slug} title={found.title} description="This section is not part of your role."/>
       <div className="panel"><EmptyState heading="Your role can’t open this section" body={`${found.title} is for ${sectionAudience(found)}. You are signed in as ${roleLabel(role)}. Ask an organization owner if you need it.`} action={{href: "/", label: "Go to the overview"}}/></div>
     </Shell>;
   }
   const canReview = hasAnalystAccess(role);
   const descriptions: Record<string,string> = {
-    "ai-security": "Test any prompt against your guardrail policy before a model sees it.",
-    "ai-agent-traces": "Watch your instrumented AI agents work, step by step: what ran, how long it took and how it ended. Prompts and tool arguments are never collected.",
-    "threat-detection": "Your systems’ signals as they arrive, newest first.",
-    "security-operations": "From first alert to final answer: investigate each one and record what you found.",
+    "ai-security": "Test prompts before a model sees them.",
+    "ai-agent-traces": "Your AI agents, step by step. Prompts and tool arguments are never collected.",
+    "threat-detection": "Your systems’ signals, newest first.",
+    "security-operations": "From first alert to final answer.",
     "assets-endpoints": "Every system that reports in, in one place.",
-    "vulnerabilities": "Sort the real risks from the noise, most severe first. A report is not proof that a system was exploited.",
-    "security-upgrades": "Every fix, planned and double-checked. A different owner approves or rejects each plan; nothing runs automatically.",
-    "compliance-reports": "A clear record of who did what, and when. This is not a compliance assessment or certification.",
+    "vulnerabilities": "Real risks first. A report is not proof that a system was exploited.",
+    "security-upgrades": "Every fix, double-checked. A different owner approves or rejects each plan; nothing runs automatically.",
+    "compliance-reports": "Who did what, and when. This is not a compliance assessment or certification.",
   };
-  return <Shell {...shell}><SectionHeader kicker={found.live ? found.group : `${found.group} · Planned`} title={found.title} description={descriptions[section] || "This module is planned. It stays switched off until it can show results backed by real evidence."}/>
+  return <Shell {...shell}><SectionHeader kicker={found.live ? found.group : `${found.group} · Planned`} icon={found.slug} title={found.title} description={descriptions[section] || "This module is planned. It stays switched off until it can show results backed by real evidence."}/>
     {!found.live && <div className="panel"><EmptyState heading="Not available yet" body="Nothing on this page protects, connects to or reports on your systems. It will open once it has been built and independently tested." action={{href: "/", label: "Go to the overview"}}/></div>}
     {section === "ai-security" && <AIPage/>}
     {section === "ai-agent-traces" && <AgentTracesPage/>}

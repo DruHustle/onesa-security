@@ -22,6 +22,9 @@ def main():
         if session.get(Organization, args.org_id):
             raise RuntimeError("Organization already exists. No destructive bootstrap overwrite")
         session.add(Organization(id=args.org_id, name=args.org_name))
+        # No ORM relationship orders these inserts: write the organization before the membership
+        # that references it, or PostgreSQL's foreign key refuses the bootstrap.
+        session.flush()
         session.add(Membership(tenant_id=args.org_id, subject=args.owner_sub, role="owner"))
     print("Created organization and owner membership (no credentials emitted)")
 

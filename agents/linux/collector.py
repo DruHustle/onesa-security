@@ -29,6 +29,13 @@ SSH_FAILURE = re.compile(
 LINUX_USER = re.compile(r"[a-z_][a-z0-9_.-]{0,31}")
 MAX_AUTH_LOG_TAIL = 5 * 1024 * 1024
 MAX_EVENTS_PER_RUN = 200
+# Name the agent. Cloudflare's browser integrity check refuses the generic
+# "Python-urllib" user agent (error 1010) before the request reaches the ingress.
+USER_AGENT = "onesa-security-collector/0.2 (linux-preview)"
+
+
+def collector_headers(token):
+    return {"Authorization": "Collector " + token, "Content-Type": "application/json", "User-Agent": USER_AGENT}
 
 
 def private_file(path, label):
@@ -89,8 +96,7 @@ def snapshot():
 
 
 def post_json(api_base, path, token, body, context):
-    request = Request(api_base + path, data=json.dumps(body).encode(),
-                      headers={"Authorization": "Collector " + token, "Content-Type": "application/json"}, method="POST")
+    request = Request(api_base + path, data=json.dumps(body).encode(), headers=collector_headers(token), method="POST")
     with urlopen(request, timeout=7, context=context) as resp:
         if resp.status != 200:
             raise RuntimeError("Collector request refused")
@@ -127,7 +133,7 @@ def send(api_base, credential_file, ca_file, ssh_posture=False, client_cert=None
             finding.pop("limitations")
             finding["asset_ref"] = snapshot()["external_ref"]
             request = Request(api_base + "/v1/collector/findings", data=json.dumps(finding).encode(),
-                              headers={"Authorization": "Collector " + token, "Content-Type": "application/json"}, method="POST")
+                              headers=collector_headers(token), method="POST")
             with urlopen(request, timeout=7, context=context) as resp:
                 if resp.status != 200:
                     raise RuntimeError("Posture finding rejected")

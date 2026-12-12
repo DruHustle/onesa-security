@@ -1,0 +1,64 @@
+# Onesa Security production host stack (Oracle VM). Host-local; secrets live in
+# /etc/onesa/security/*.env (root, 0600) and are never committed.
+# The API shares the database container's network namespace, so no Docker
+# network is created (the host's address pools are exhausted) and PostgreSQL
+# listens on localhost inside that namespace only. The API is published on
+# host loopback only; public ingress is a Cloudflare tunnel to 127.0.0.1.
+name: onesa-security-production
+services:
+  db:
+    image: ${ONESA_SECURITY_DB_IMAGE:?Set the pinned local PostgreSQL image}
+    pull_policy: never
+    container_name: onesa-security-db
+    network_mode: bridge
+    env_file:
+      - /etc/onesa/security/db.env
+    environment:
+      POSTGRES_DB: onesa_security
+    command: ["postgres", "-c", "listen_addresses=localhost", "-c", "password_encryption=scram-sha-256"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${ONESA_SECURITY_HOST_PORT:?Set the loopback API port}:8080"
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "postgres", "-d", "onesa_security"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+  api:
+    image: ${ONESA_SECURITY_IMAGE:?Set the exact reviewed image}
+    pull_policy: never
+    container_name: onesa-security-api
+    network_mode: "service:db"
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - /etc/onesa/security/api.env
+    environment:
+      ONESA_SECURITY_ENV: production
+      COLLECTOR_REQUIRE_MTLS: "true"
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=16m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 384m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=2).read()"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+volumes:
+  pgdata: {}

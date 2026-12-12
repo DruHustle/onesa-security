@@ -27,6 +27,10 @@ export function canOpenSection(section: (typeof sections)[number], role: unknown
   return section.group !== "Manage" || role === "admin" || role === "owner";
 }
 
+export function hasAdminAccess(role: string) {
+  return role === "admin" || role === "owner";
+}
+
 export function hasAnalystAccess(role: string) {
   return role === "analyst" || role === "admin" || role === "owner";
 }

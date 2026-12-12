@@ -105,6 +105,29 @@ test("an AI check explains its decision in plain words", async ({page}) => {
   await expect(page.getByText("Blocked", {exact: true})).toBeVisible();
   await expect(page.getByText(/attempt to override the AI’s instructions/)).toBeVisible();
   await expectAccessible(page, "AI check result");
+  await expect(page.getByText("Only administrators and owners can change this policy.")).toBeVisible();
+  await expect(page.getByRole("button", {name: "Save policy"})).toHaveCount(0);
+});
+
+test("an admin changes the AI guardrail policy, and the choice survives the multi-factor check", async ({page}) => {
+  await signIn(page, "admin", {mfa: "stale", returnTo: "/ai-security"});
+  const policy = page.locator(".panel").filter({has: page.getByRole("heading", {name: "Your guardrail policy"})});
+  await expect(policy.getByRole("button", {name: "Save policy"})).toBeDisabled();
+  await policy.getByRole("checkbox", {name: /Mask email addresses/}).uncheck();
+  await expect(policy.getByText("Warning: email addresses will reach the model unmasked.")).toBeVisible();
+  await expectAccessible(page, "policy editor with a change");
+  await policy.getByRole("button", {name: "Save policy"}).click();
+  await policy.getByRole("link", {name: "Verify with multi-factor authentication"}).click();
+  await expect(page.getByText("Multi-factor check requested")).toBeVisible();
+  await page.getByRole("button", {name: "admin", exact: true}).click();
+  await expect(page).toHaveURL(/\/ai-security$/);
+  const back = page.locator(".panel").filter({has: page.getByRole("heading", {name: "Your guardrail policy"})});
+  await expect(back.getByRole("checkbox", {name: /Mask email addresses/})).not.toBeChecked();
+  await back.getByRole("button", {name: "Save policy"}).click();
+  await expect(announcement(page)).toContainText("Guardrail policy saved.");
+  await expect(back.locator(".info-list")).toContainText("Policy version1");
+  await expect(back.locator(".info-list")).toContainText("Mask email addressesOff");
+  await expect(back.getByRole("button", {name: "Save policy"})).toBeDisabled();
 });
 
 test("a viewer is told what they can do instead of meeting dead ends", async ({page}) => {

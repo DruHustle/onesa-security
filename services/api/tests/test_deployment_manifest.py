@@ -39,3 +39,20 @@ def test_oracle_api_template_is_private_and_fails_closed():
     assert "healthcheck:" in text
     assert "/readyz" in text
     assert "/etc/onesa/security/api.env" in text
+
+
+def test_oracle_host_stack_is_private_pinned_and_fails_closed():
+    text = (ROOT / "deploy/compose.host.yaml").read_text()
+    ports = re.findall(r'^\s*- "([^"]+)"\s*$', text, re.M)
+    published = [p for p in ports if p.count(":") >= 2]
+    assert published and all(p.startswith("127.0.0.1:") for p in published), ("Host ports must be loopback-only", published)
+    assert "listen_addresses=localhost" in text, "PostgreSQL must not listen beyond its own namespace"
+    assert 'network_mode: "service:db"' in text
+    assert "COLLECTOR_REQUIRE_MTLS: \"true\"" in text
+    assert "ONESA_DEV_ISOLATED" not in text
+    assert 'user: "10001:10001"' in text
+    assert text.count("read_only: true") >= 1 and "cap_drop: [ALL]" in text
+    assert text.count("no-new-privileges:true") == 2
+    assert text.count("pull_policy: never") == 2 and ":latest" not in text
+    assert "/readyz" in text and "pg_isready" in text
+    assert "/etc/onesa/security/api.env" in text and "/etc/onesa/security/db.env" in text

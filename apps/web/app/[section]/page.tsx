@@ -5,7 +5,7 @@ import {auth0, identityConfigured} from "../../lib/auth0";
 import {auditActionLabel, eventTypeLabel, formatUtc, formatWhen, parseUtc, plural, severityRank} from "../../lib/format";
 import {safeReturnPath} from "../../lib/sign-in";
 import {securityApi} from "../../lib/server-api";
-import {canOpenSection, hasAnalystAccess, featureSignInPath, sectionAudience, sections} from "../../lib/nav";
+import {canOpenSection, hasAdminAccess, hasAnalystAccess, featureSignInPath, sectionAudience, sections} from "../../lib/nav";
 import {Shell, SectionHeader, EmptyState, Warning, RoleNote, WorkspaceAccess, roleLabel, type Attention} from "../../components/Shell";
 import {renewEndedSession} from "../../lib/session-renewal";
 import {matches, searchQuery} from "../../lib/search";
@@ -13,8 +13,10 @@ import {SearchForm} from "../../components/SearchForm";
 import {ApiWarning} from "../../components/ApiWarning";
 import {AgentTraceLive} from "../../components/AgentTraceLive";
 import {GuardrailTester} from "../../components/GuardrailTester";
+import {PolicyEditor} from "../../components/PolicyEditor";
 import {AlertAction} from "../../components/AlertAction";
 import {FindingAction, ProposalCreator, ProposalDecision} from "../../components/ReviewActions";
+import {CollectorEnroll, CollectorRevoke} from "../../components/CollectorAdmin";
 
 type Asset = {id: string; label: string; category: string; os_family: string|null; external_ref: string; last_seen: string};
 type Event = {id: string; event_type: string; subject_ref: string; occurred_at: string};
@@ -23,13 +25,17 @@ type Finding = {id: string; title: string; category: string; severity: string; a
 type Proposal = {id: string; finding_id: string; action_type: string; action_summary: string; impact_summary: string; rollback_plan: string; requested_by: string; approved_by: string|null; decision_note?: string|null; status: string; execution_supported: boolean; created_at: string};
 type Readiness = {classification: string; frameworks: string[]; evidence: Record<string,number>; verified_control_count: number; limitations: string};
 type AgentSpan = {trace_id:string; span_id:string; parent_span_id:string|null; agent_ref:string; phase:string; outcome:string; elapsed_us:number; occurred_at:string; received_at:string};
+type CollectorList = {uploads: "mtls_required" | "isolated_development"; collectors: {id: string; name: string; status: "active" | "expired" | "revoked"; created_at: string; expires_at: string; systems: number; last_report: string | null}[]};
 type Policy = {version: number; block_injection: boolean; redact_pii: boolean; description: string};
 type AuditEntry = {action: string; target_ref: string; actor_ref: string; occurred_at: string};
 type Query = Record<string, string | string[] | undefined>;
 
-function person(subject: string | null | undefined, me: string) {
+type People = Record<string, string>;
+
+function person(subject: string | null | undefined, me: string, people: People) {
   if (!subject) return "unknown";
-  return subject === me ? "you" : subject;
+  if (subject === me) return "you";
+  return people[subject] ?? subject;
 }
 
 const findingOutcomes: Record<string, string> = {
@@ -73,6 +79,8 @@ export default async function SectionPage({params, searchParams}: {params: Promi
   }
   const canReview = hasAnalystAccess(role);
   const q = searchQuery(query.q);
+  const named = await securityApi<{people: People}>("/v1/people");
+  const people: People = named.ok ? named.data.people : {};
   const descriptions: Record<string,string> = {
     "ai-security": "Test prompts before a model sees them.",
     "ai-agent-traces": "Prompts and tool arguments are never collected.",
@@ -82,17 +90,19 @@ export default async function SectionPage({params, searchParams}: {params: Promi
     "vulnerabilities": "A report is not proof that a system was exploited.",
     "security-upgrades": "A different owner approves or rejects each plan; nothing runs automatically.",
     "compliance-reports": "This is not a compliance assessment or certification.",
+    "integrations": "Connect the systems that report to Onesa Security.",
   };
   return <Shell {...shell}><SectionHeader kicker={found.live ? found.group : `${found.group} · Planned`} icon={found.slug} title={found.title} description={descriptions[section] || "This module is planned. It stays switched off until it can show results backed by real evidence."}/>
     {!found.live && <div className="panel"><EmptyState heading="Not available yet" body="Nothing on this page protects, connects to or reports on your systems. It will open once it has been built and independently tested." action={{href: "/", label: "Go to the overview"}}/></div>}
-    {section === "ai-security" && <AIPage/>}
+    {section === "ai-security" && <AIPage canEdit={hasAdminAccess(role)}/>}
     {section === "ai-agent-traces" && <AgentTracesPage/>}
     {section === "threat-detection" && <ThreatPage/>}
-    {section === "security-operations" && <OperationsPage canReview={canReview} me={me} q={q} view={viewOf(query, ["open", "closed", "all"])}/>}
+    {section === "security-operations" && <OperationsPage canReview={canReview} me={me} people={people} q={q} view={viewOf(query, ["open", "closed", "all"])}/>}
     {section === "assets-endpoints" && <AssetsPage q={q}/>}
-    {section === "vulnerabilities" && <FindingsPage canReview={canReview} me={me} q={q} view={viewOf(query, ["to-review", "reviewed", "all"])}/>}
-    {section === "security-upgrades" && <UpgradesPage me={me} role={role}/>}
-    {section === "compliance-reports" && <CompliancePage canAudit={canReview} me={me}/>}
+    {section === "vulnerabilities" && <FindingsPage canReview={canReview} me={me} people={people} q={q} view={viewOf(query, ["to-review", "reviewed", "all"])}/>}
+    {section === "security-upgrades" && <UpgradesPage me={me} role={role} people={people}/>}
+    {section === "compliance-reports" && <CompliancePage canAudit={canReview} me={me} people={people}/>}
+    {section === "integrations" && <IntegrationsPage/>}
   </Shell>;
 }
 
@@ -121,11 +131,12 @@ function FilterTabs({label, base, current, tabs, q = ""}: {label: string; base: 
     </Link>)}</nav>;
 }
 
-async function AIPage() {
+async function AIPage({canEdit}: {canEdit: boolean}) {
   const response = await securityApi<Policy>("/v1/ai/policy");
   return <>
     <GuardrailTester/>
-    <div className="panel-grid"><div className="panel"><div className="panel-heading"><div><h2>Your guardrail policy</h2><p>Settings for your organization.</p></div></div>{response.ok ? <div className="info-list"><div><strong>Policy version</strong><span>{response.data.version || "Default"}</span></div><div><strong>Block prompt-injection patterns</strong><span>{response.data.block_injection ? "On" : "Off"}</span></div><div><strong>Mask email addresses</strong><span>{response.data.redact_pii ? "On" : "Off"}</span></div><div><strong>Agent tool requests</strong><span>Always blocked for now</span></div></div> : <ApiWarning failure={response} returnTo="/ai-security"/>}</div>
+    <div className="panel-grid"><div className="panel"><div className="panel-heading"><div><h2>Your guardrail policy</h2><p>Settings for your organization.</p></div></div>{response.ok ? <><div className="info-list"><div><strong>Policy version</strong><span>{response.data.version || "Default"}</span></div><div><strong>Block prompt-injection patterns</strong><span>{response.data.block_injection ? "On" : "Off"}</span></div><div><strong>Mask email addresses</strong><span>{response.data.redact_pii ? "On" : "Off"}</span></div><div><strong>Agent tool requests</strong><span>Always blocked for now</span></div></div>
+      {canEdit ? <PolicyEditor version={response.data.version} current={{block_injection: response.data.block_injection, redact_pii: response.data.redact_pii}}/> : <p className="info-text">Only administrators and owners can change this policy.</p>}</> : <ApiWarning failure={response} returnTo="/ai-security"/>}</div>
     <div className="panel"><div className="panel-heading"><div><h2>What the check covers</h2><p>Know its limits before relying on it.</p></div></div><div className="info-list"><div><strong>Checks</strong><span>Known prompt-injection phrases, secret keys and private keys, email addresses</span></div><div><strong>Not covered yet</strong><span>Indirect injection in documents, images, and retrieval sources</span></div><div><strong>Model gateway</strong><span>Only with an approved AI provider configured</span></div><div><strong>Guarantee</strong><span>None: a pass is not proof the text is safe</span></div></div></div></div>
   </>;
 }
@@ -138,7 +149,7 @@ async function ThreatPage() {
     {events.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Security events"><table><thead><tr><th scope="col">Event</th><th scope="col">Subject</th><th scope="col">Happened</th><th scope="col">Event ID</th></tr></thead><tbody>{events.map(e=><tr key={e.id}><td><strong>{eventTypeLabel(e.event_type)}</strong><small className="table-sub mono">{e.event_type}</small></td><td>{e.subject_ref}</td><td>{formatWhen(e.occurred_at)}</td><td className="mono">{e.id.slice(0,8)}</td></tr>)}</tbody></table></div> : <EmptyState heading="No events yet" body="Events appear here once an enrolled collector reports them. An empty stream does not mean your systems are safe."/>}</section>;
 }
 
-async function OperationsPage({canReview, me, view, q}: {canReview: boolean; me: string; view: string; q: string}) {
+async function OperationsPage({canReview, me, view, people, q}: {canReview: boolean; me: string; view: string; people: People; q: string}) {
   const [response, events] = await Promise.all([securityApi<Alert[]>("/v1/alerts"), securityApi<Event[]>("/v1/events")]);
   if (!response.ok) return <ApiWarning failure={response} returnTo="/security-operations"/>;
   const known = new Map((events.ok ? events.data : []).map(e => [e.id, e]));
@@ -152,11 +163,37 @@ async function OperationsPage({canReview, me, view, q}: {canReview: boolean; me:
     <section className="panel"><div className="panel-heading"><div><h2>Alerts</h2><p>Most severe first. Each alert links to the events that raised it.</p></div>{response.data.length > 0 && <ExportLink kind="alerts" label="Download CSV"/>}</div>
     {response.data.length > 0 && <SearchForm action="/security-operations" label="Search alerts" q={q} view={view === "open" ? undefined : view} placeholder="Title, system, rule or outcome"/>}
     <FilterTabs label="Filter alerts" base="/security-operations" current={view} q={q} tabs={[{view: "open", label: "Needs action", count: active.length}, {view: "closed", label: "Closed", count: closed.length}, {view: "all", label: "All", count: found.length}]}/>
-    {q && !shown.length ? <NoMatches q={q} base={view === "open" ? "/security-operations" : `/security-operations?view=${view}`}/> : shown.length ? <div className="case-list">{shown.map(a=><article className="case" key={a.id} aria-labelledby={`alert-${a.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${a.severity}`}>{a.severity.toUpperCase()}</span><span className="status-tag">{alertStatuses[a.status] ?? a.status}</span><span className="type-label">{a.rule_id}</span></div><h3 id={`alert-${a.id}`}>{a.title}</h3><p>{a.explanation}</p><div className="case-meta"><span>Subject: {a.subject_ref}</span><span>Raised {formatWhen(a.created_at)}</span>{a.assigned_to && <span>Investigator: {person(a.assigned_to, me)}</span>}</div>
+    {q && !shown.length ? <NoMatches q={q} base={view === "open" ? "/security-operations" : `/security-operations?view=${view}`}/> : shown.length ? <div className="case-list">{shown.map(a=><article className="case" key={a.id} aria-labelledby={`alert-${a.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${a.severity}`}>{a.severity.toUpperCase()}</span><span className="status-tag">{alertStatuses[a.status] ?? a.status}</span><span className="type-label">{a.rule_id}</span></div><h3 id={`alert-${a.id}`}>{a.title}</h3><p>{a.explanation}</p><div className="case-meta"><span>Subject: {a.subject_ref}</span><span>Raised {formatWhen(a.created_at)}</span>{a.assigned_to && <span>Investigator: {person(a.assigned_to, me, people)}</span>}</div>
       <details className="evidence"><summary>Show {plural(a.event_ids.length, "evidence event")}</summary><ul>{a.event_ids.map(id => { const e = known.get(id); return <li key={id}>{e ? <><strong>{eventTypeLabel(e.event_type)}</strong> · {e.subject_ref} · {formatUtc(e.occurred_at)}</> : <>Older event, not in the latest 100</>} <span className="mono">{id.slice(0, 8)}</span></li>; })}</ul><Link href="/threat-detection">Open the event stream</Link></details>
       {a.disposition && <p className="disposition"><strong>Outcome:</strong> {a.disposition}</p>}</div>{canReview && <AlertAction id={a.id} status={a.status} assignedTo={a.assigned_to} me={me}/>}</article>)}</div>
     : view === "open" && response.data.length ? <EmptyState heading="No alerts need action" body="Every alert has been closed. New alerts appear here as detection rules raise them." action={{href: "/security-operations?view=closed", label: "See closed alerts"}}/>
     : <EmptyState heading="No alerts" body="Alerts appear here when detection rules match events your collectors report. No alerts is not proof that nothing is wrong."/>}</section></>;
+}
+
+const collectorStatus: Record<string, string> = {active: "Active", expired: "Expired", revoked: "Revoked"};
+
+async function IntegrationsPage() {
+  const response = await securityApi<CollectorList>("/v1/collectors");
+  if (!response.ok) return <ApiWarning failure={response} returnTo="/integrations"/>;
+  const {collectors, uploads} = response.data;
+  const active = collectors.filter(c => c.status === "active").length;
+  return <>
+    <section className="panel" aria-labelledby="add-collector-heading">
+      <div className="panel-heading"><div><h2 id="add-collector-heading">Add a collector</h2><p>Each system that reports in uses its own credential. It is valid for 7 days, and you can revoke it at any time.</p></div></div>
+      {uploads === "mtls_required"
+        ? <p className="notice" role="note">Uploads also need a verified certificate (mTLS) connection. Until Onesa opens that connection for your organization, collectors you add here cannot send data yet.</p>
+        : <p className="notice info" role="note">Isolated development setup: collectors can send data without a certificate connection.</p>}
+      <CollectorEnroll/>
+    </section>
+    <section className="panel" aria-labelledby="collectors-heading">
+      <div className="panel-heading"><div><h2 id="collectors-heading">Collectors</h2><p>Newest first. Credentials are never shown again after they are created.</p></div><span className="label-pill">{active} active</span></div>
+      {collectors.length ? <ul className="collector-list">{collectors.map(c => <li key={c.id} className="collector-item">
+        <div className="collector-main"><strong>{c.name}</strong><span className={`status-tag ${c.status}`}>{collectorStatus[c.status]}</span></div>
+        <div className="collector-facts"><span>{plural(c.systems, "system")} reported</span><span>Last report: {c.last_report ? formatWhen(c.last_report) : "none yet"}</span><span>{c.status === "revoked" ? "Revoked" : c.status === "expired" ? `Expired ${formatUtc(c.expires_at)}` : `Expires ${formatUtc(c.expires_at)}`}</span></div>
+        {c.status === "active" && <CollectorRevoke id={c.id} name={c.name}/>}
+      </li>)}</ul> : <EmptyState heading="No collectors yet" body="Add a collector above for each system you want Onesa Security to watch."/>}
+    </section>
+  </>;
 }
 
 async function AssetsPage({q}: {q: string}) {
@@ -168,7 +205,7 @@ async function AssetsPage({q}: {q: string}) {
     {q && !shown.length ? <NoMatches q={q} base="/assets-endpoints"/> : shown.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Reported systems"><table><thead><tr><th scope="col">System</th><th scope="col">Type</th><th scope="col">Operating system</th><th scope="col">Last reported</th></tr></thead><tbody>{shown.map(a=><tr key={a.id}><td><strong>{a.label}</strong><small className="table-sub">{a.external_ref}</small></td><td>{a.category.charAt(0).toUpperCase() + a.category.slice(1)}</td><td>{a.os_family ? a.os_family.charAt(0).toUpperCase() + a.os_family.slice(1) : "Unknown"}</td><td>{formatWhen(a.last_seen)}</td></tr>)}</tbody></table></div> : <EmptyState heading="No systems reported yet" body="A system appears here once an administrator enrolls a collector on it and the collector reports in. The Linux collector is a developer preview."/>}</section>;
 }
 
-async function FindingsPage({canReview, me, view, q}: {canReview: boolean; me: string; view: string; q: string}) {
+async function FindingsPage({canReview, me, view, people, q}: {canReview: boolean; me: string; view: string; people: People; q: string}) {
   const response = await securityApi<Finding[]>("/v1/findings");
   if (!response.ok) return <ApiWarning failure={response} returnTo="/vulnerabilities"/>;
   const found = response.data.filter(f => matches(q, [f.title, f.asset_ref, f.cve_id, f.category, f.severity, f.source, f.evidence_ref]));
@@ -181,12 +218,12 @@ async function FindingsPage({canReview, me, view, q}: {canReview: boolean; me: s
     <section className="panel"><div className="panel-heading"><div><h2>Weaknesses</h2><p>Most severe first. A report is not proof of exploitation or that a CVE applies.</p></div>{response.data.length > 0 && <ExportLink kind="findings" label="Download CSV"/>}</div>
     {response.data.length > 0 && <SearchForm action="/vulnerabilities" label="Search weaknesses" q={q} view={view === "to-review" ? undefined : view} placeholder="Title, system or CVE"/>}
     <FilterTabs label="Filter weaknesses" base="/vulnerabilities" current={view} q={q} tabs={[{view: "to-review", label: "To review", count: toReview.length}, {view: "reviewed", label: "Reviewed", count: reviewed.length}, {view: "all", label: "All", count: found.length}]}/>
-    {q && !shown.length ? <NoMatches q={q} base={view === "to-review" ? "/vulnerabilities" : `/vulnerabilities?view=${view}`}/> : shown.length ? <div className="case-list">{shown.map(f=><article className="case" key={f.id} aria-labelledby={`finding-${f.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${f.severity}`}>{f.severity.toUpperCase()}</span><span className="status-tag">{findingOutcomes[f.status] ?? f.status}</span><span className="type-label">{f.category}</span></div><h3 id={`finding-${f.id}`}>{f.title}</h3><div className="case-meta"><span>System: {f.asset_ref}</span><span>{f.cve_id || "No CVE reported"}</span><span>Evidence: {f.evidence_ref}</span><span>Last reported {formatWhen(f.last_seen)}</span></div>{f.verified_by && <p className="disposition">Reviewed by {person(f.verified_by, me)}</p>}</div>{canReview && <FindingAction id={f.id} title={f.title} reviewed={f.status !== "reported"}/>}</article>)}</div>
+    {q && !shown.length ? <NoMatches q={q} base={view === "to-review" ? "/vulnerabilities" : `/vulnerabilities?view=${view}`}/> : shown.length ? <div className="case-list">{shown.map(f=><article className="case" key={f.id} aria-labelledby={`finding-${f.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${f.severity}`}>{f.severity.toUpperCase()}</span><span className="status-tag">{findingOutcomes[f.status] ?? f.status}</span><span className="type-label">{f.category}</span></div><h3 id={`finding-${f.id}`}>{f.title}</h3><div className="case-meta"><span>System: {f.asset_ref}</span><span>{f.cve_id || "No CVE reported"}</span><span>Evidence: {f.evidence_ref}</span><span>Last reported {formatWhen(f.last_seen)}</span></div>{f.verified_by && <p className="disposition">Reviewed by {person(f.verified_by, me, people)}</p>}</div>{canReview && <FindingAction id={f.id} title={f.title} reviewed={f.status !== "reported"}/>}</article>)}</div>
     : view === "to-review" && response.data.length ? <EmptyState heading="Nothing left to review" body="Every reported weakness has a recorded outcome. A weakness that is reported again comes back here." action={{href: "/vulnerabilities?view=reviewed", label: "See reviewed weaknesses"}}/>
     : <EmptyState heading="No weaknesses reported" body="Weaknesses appear here when enrolled collectors report them. None reported is not proof that your systems have none."/>}</section></>;
 }
 
-async function UpgradesPage({me, role}: {me: string; role: string}) {
+async function UpgradesPage({me, role, people}: {me: string; role: string; people: People}) {
   const [findings, proposals] = await Promise.all([securityApi<Finding[]>("/v1/findings"), securityApi<Proposal[]>("/v1/remediation-proposals")]);
   if (!findings.ok) return <ApiWarning failure={findings} returnTo="/security-upgrades"/>;
   if (!proposals.ok) return <ApiWarning failure={proposals} returnTo="/security-upgrades"/>;
@@ -202,8 +239,8 @@ async function UpgradesPage({me, role}: {me: string; role: string}) {
       <h3 id={`plan-${p.id}`}>{p.action_summary}</h3>
       <p><strong>Fixes:</strong> {titles.get(p.finding_id) ?? "A weakness that is no longer in the latest 100"}</p>
       <p><strong>Impact:</strong> {p.impact_summary}</p><p><strong>Rollback:</strong> {p.rollback_plan}</p>
-      <div className="case-meta"><span>Proposed by {person(p.requested_by, me)}</span><span>{formatWhen(p.created_at)}</span><span>Nothing runs automatically</span></div>
-      {p.status !== "pending" && <p className="disposition">{p.status === "approved" ? "Approved" : "Rejected"} by {person(p.approved_by, me)}{p.decision_note ? ": " + p.decision_note : ""}</p>}</div>
+      <div className="case-meta"><span>Proposed by {person(p.requested_by, me, people)}</span><span>{formatWhen(p.created_at)}</span><span>Nothing runs automatically</span></div>
+      {p.status !== "pending" && <p className="disposition">{p.status === "approved" ? "Approved" : "Rejected"} by {person(p.approved_by, me, people)}{p.decision_note ? ": " + p.decision_note : ""}</p>}</div>
       {isOwner && <ProposalDecision id={p.id} status={p.status} ownRequest={p.requested_by === me}/>}</article>;
   };
   return <>{!canReview ? <RoleNote>You have view-only access. Analysts propose fix plans and organization owners decide them.</RoleNote>
@@ -216,7 +253,7 @@ async function UpgradesPage({me, role}: {me: string; role: string}) {
   </>;
 }
 
-async function CompliancePage({canAudit, me}: {canAudit: boolean; me: string}) {
+async function CompliancePage({canAudit, me, people}: {canAudit: boolean; me: string; people: People}) {
   const [response, audit] = await Promise.all([securityApi<Readiness>("/v1/compliance/readiness"), canAudit ? securityApi<AuditEntry[]>("/v1/audit") : Promise.resolve(null)]);
   if (!response.ok) return <ApiWarning failure={response} returnTo="/compliance-reports"/>;
   return <><Warning>These are counts of recorded evidence, not a compliance assessment or certification. {response.data.limitations}.</Warning><section className="panel"><div className="panel-heading"><div><h2>Recorded evidence</h2><p>Counts only. They do not show that a control works.</p></div></div>
@@ -225,7 +262,7 @@ async function CompliancePage({canAudit, me}: {canAudit: boolean; me: string}) {
   <section className="panel"><div className="panel-heading"><div><h2>Audit trail</h2><p>Who did what in this workspace, newest first.</p></div>{audit?.ok && audit.data.length > 0 && <ExportLink kind="audit" label="Download CSV"/>}{audit?.ok && <span className="label-pill">latest {plural(Math.min(audit.data.length, 25), "entry", "entries")}</span>}</div>
     {!canAudit ? <p className="info-text">The audit trail is available to analysts, administrators and owners.</p>
       : !audit?.ok ? <ApiWarning failure={audit ?? {ok: false, status: 503, error: "The audit trail could not be loaded."}} returnTo="/compliance-reports"/>
-      : audit.data.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Audit trail"><table><thead><tr><th scope="col">What happened</th><th scope="col">Who</th><th scope="col">When</th><th scope="col">Record</th></tr></thead><tbody>{audit.data.slice(0, 25).map((e, i) => <tr key={i}><td>{auditActionLabel(e.action)}</td><td>{person(e.actor_ref, me)}</td><td>{formatWhen(e.occurred_at)}</td><td className="mono">{e.target_ref.slice(0, 12)}</td></tr>)}</tbody></table></div>
+      : audit.data.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Audit trail"><table><thead><tr><th scope="col">What happened</th><th scope="col">Who</th><th scope="col">When</th><th scope="col">Record</th></tr></thead><tbody>{audit.data.slice(0, 25).map((e, i) => <tr key={i}><td>{auditActionLabel(e.action)}</td><td>{person(e.actor_ref, me, people)}</td><td>{formatWhen(e.occurred_at)}</td><td className="mono">{e.target_ref.slice(0, 12)}</td></tr>)}</tbody></table></div>
       : <p className="info-text">No activity has been recorded yet.</p>}
   </section></>;
 }

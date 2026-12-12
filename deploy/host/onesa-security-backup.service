@@ -1,0 +1,6 @@
+[Unit]
+Description=Onesa Security nightly PostgreSQL backup
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/onesa-security/backup.sh

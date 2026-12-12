@@ -9,7 +9,7 @@ export const sections = [
   {slug: "cloud-app-security", title: "Cloud & App Security", short: "Cloud & App Security", group: "Assess", live: false},
   {slug: "security-upgrades", title: "Security Upgrades", short: "Security Upgrades", group: "Assess", live: true},
   {slug: "compliance-reports", title: "Compliance & Reports", short: "Compliance & Reports", group: "Assess", live: true},
-  {slug: "integrations", title: "Integrations", short: "Integrations", group: "Manage", live: false},
+  {slug: "integrations", title: "Integrations", short: "Integrations", group: "Manage", live: true},
   {slug: "administration", title: "Administration", short: "Administration", group: "Manage", live: false},
 ] as const;
 
@@ -25,6 +25,10 @@ export function canOpenSection(section: (typeof sections)[number], role: unknown
   if (!isWorkspaceRole(role)) return false;
   if (section.slug === "ai-agent-traces") return hasAnalystAccess(role);
   return section.group !== "Manage" || role === "admin" || role === "owner";
+}
+
+export function hasAdminAccess(role: string) {
+  return role === "admin" || role === "owner";
 }
 
 export function hasAnalystAccess(role: string) {

@@ -63,6 +63,7 @@ const auditActions: Record<string, string> = {
   "remediation.rejected": "Rejected a fix plan",
   "collector.created": "Enrolled a collector",
   "collector.revoked": "Revoked a collector",
+  "membership.created": "Added a member",
   "ai.policy_updated": "Changed the AI guardrail policy",
   "ai.inspected.allow": "Ran an AI check: allowed",
   "ai.inspected.redact": "Ran an AI check: masked details",

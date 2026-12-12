@@ -28,7 +28,7 @@ def test_postgres_real_force_rls():
             role = db.execute(text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")).one()
             assert role == (False, False), "Application role may not bypass RLS"
             tables = ["organizations", "memberships", "collectors", "assets", "security_events",
-                      "alerts", "guardrail_policies", "audit_entries", "findings", "remediation_proposals"]
+                      "alerts", "guardrail_policies", "audit_entries", "findings", "remediation_proposals", "member_profiles"]
             for table in tables:
                 enabled = db.execute(text("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname=:table"), {"table": table}).one()
                 assert enabled == (True, True), f"RLS missing for {table}"

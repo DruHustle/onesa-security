@@ -82,6 +82,8 @@ test("a fix plan goes from analyst to owner, and the owner's note survives the m
   await expect(owner).toHaveURL(/\/security-upgrades$/);
   const plan = owner.getByRole("article").filter({hasText: "Require network level authentication for RDP"});
   await expect(plan).toContainText("Fixes: Remote desktop exposed without network level authentication");
+  await expect(plan).toContainText("Proposed by Ana Analyst");
+  await expect(plan).not.toContainText("auth0|");
   const reason = "Checked impact and rollback with the IT lead.";
   await plan.getByLabel("Reason for your decision").fill(reason);
   await plan.getByRole("button", {name: "Approve plan"}).click();

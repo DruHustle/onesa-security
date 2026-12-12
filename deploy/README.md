@@ -34,6 +34,9 @@ listed there. Keep Vercel Authentication on `security.onesa.eu` until then.
   by the migration owner. Any later migration (for example `004_*`) must be
   applied by the migration owner **before** rolling an API image that requires it,
   because `/readyz` checks the expected tables and FORCE RLS.
+  - `004_member_profiles.sql` (display names) is required by any API image that
+    includes it. It creates `member_profiles` with FORCE RLS and grants
+    `onesa_api` SELECT, INSERT and UPDATE on that table only.
 - **Ingress**: Cloudflare tunnel `onesa-oracle-production-api` routes
   `security-api.onesa.eu → http://127.0.0.1:18088`, ahead of the 404 catch-all.
   DNS is a proxied CNAME to the tunnel.

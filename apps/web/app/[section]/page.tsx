@@ -28,9 +28,12 @@ type Policy = {version: number; block_injection: boolean; redact_pii: boolean; d
 type AuditEntry = {action: string; target_ref: string; actor_ref: string; occurred_at: string};
 type Query = Record<string, string | string[] | undefined>;
 
-function person(subject: string | null | undefined, me: string) {
+type People = Record<string, string>;
+
+function person(subject: string | null | undefined, me: string, people: People) {
   if (!subject) return "unknown";
-  return subject === me ? "you" : subject;
+  if (subject === me) return "you";
+  return people[subject] ?? subject;
 }
 
 const findingOutcomes: Record<string, string> = {
@@ -73,6 +76,8 @@ export default async function SectionPage({params, searchParams}: {params: Promi
     </Shell>;
   }
   const canReview = hasAnalystAccess(role);
+  const named = await securityApi<{people: People}>("/v1/people");
+  const people: People = named.ok ? named.data.people : {};
   const descriptions: Record<string,string> = {
     "ai-security": "Test prompts before a model sees them.",
     "ai-agent-traces": "Prompts and tool arguments are never collected.",
@@ -89,11 +94,11 @@ export default async function SectionPage({params, searchParams}: {params: Promi
     {section === "ai-security" && <AIPage canEdit={hasAdminAccess(role)}/>}
     {section === "ai-agent-traces" && <AgentTracesPage/>}
     {section === "threat-detection" && <ThreatPage/>}
-    {section === "security-operations" && <OperationsPage canReview={canReview} me={me} view={viewOf(query, ["open", "closed", "all"])}/>}
+    {section === "security-operations" && <OperationsPage canReview={canReview} me={me} people={people} view={viewOf(query, ["open", "closed", "all"])}/>}
     {section === "assets-endpoints" && <AssetsPage/>}
-    {section === "vulnerabilities" && <FindingsPage canReview={canReview} me={me} view={viewOf(query, ["to-review", "reviewed", "all"])}/>}
-    {section === "security-upgrades" && <UpgradesPage me={me} role={role}/>}
-    {section === "compliance-reports" && <CompliancePage canAudit={canReview} me={me}/>}
+    {section === "vulnerabilities" && <FindingsPage canReview={canReview} me={me} people={people} view={viewOf(query, ["to-review", "reviewed", "all"])}/>}
+    {section === "security-upgrades" && <UpgradesPage me={me} role={role} people={people}/>}
+    {section === "compliance-reports" && <CompliancePage canAudit={canReview} me={me} people={people}/>}
     {section === "integrations" && <IntegrationsPage/>}
   </Shell>;
 }
@@ -128,7 +133,7 @@ async function ThreatPage() {
     {events.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Security events"><table><thead><tr><th scope="col">Event</th><th scope="col">Subject</th><th scope="col">Happened</th><th scope="col">Event ID</th></tr></thead><tbody>{events.map(e=><tr key={e.id}><td><strong>{eventTypeLabel(e.event_type)}</strong><small className="table-sub mono">{e.event_type}</small></td><td>{e.subject_ref}</td><td>{formatWhen(e.occurred_at)}</td><td className="mono">{e.id.slice(0,8)}</td></tr>)}</tbody></table></div> : <EmptyState heading="No events yet" body="Events appear here once an enrolled collector reports them. An empty stream does not mean your systems are safe."/>}</section>;
 }
 
-async function OperationsPage({canReview, me, view}: {canReview: boolean; me: string; view: string}) {
+async function OperationsPage({canReview, me, view, people}: {canReview: boolean; me: string; view: string; people: People}) {
   const [response, events] = await Promise.all([securityApi<Alert[]>("/v1/alerts"), securityApi<Event[]>("/v1/events")]);
   if (!response.ok) return <ApiWarning failure={response} returnTo="/security-operations"/>;
   const known = new Map((events.ok ? events.data : []).map(e => [e.id, e]));
@@ -140,7 +145,7 @@ async function OperationsPage({canReview, me, view}: {canReview: boolean; me: st
   return <>{!canReview && <RoleNote>You have view-only access. Analysts, administrators and owners investigate and close alerts.</RoleNote>}
     <section className="panel"><div className="panel-heading"><div><h2>Alerts</h2><p>Most severe first. Each alert links to the events that raised it.</p></div></div>
     <FilterTabs label="Filter alerts" base="/security-operations" current={view} tabs={[{view: "open", label: "Needs action", count: active.length}, {view: "closed", label: "Closed", count: closed.length}, {view: "all", label: "All", count: response.data.length}]}/>
-    {shown.length ? <div className="case-list">{shown.map(a=><article className="case" key={a.id} aria-labelledby={`alert-${a.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${a.severity}`}>{a.severity.toUpperCase()}</span><span className="status-tag">{alertStatuses[a.status] ?? a.status}</span><span className="type-label">{a.rule_id}</span></div><h3 id={`alert-${a.id}`}>{a.title}</h3><p>{a.explanation}</p><div className="case-meta"><span>Subject: {a.subject_ref}</span><span>Raised {formatWhen(a.created_at)}</span>{a.assigned_to && <span>Investigator: {person(a.assigned_to, me)}</span>}</div>
+    {shown.length ? <div className="case-list">{shown.map(a=><article className="case" key={a.id} aria-labelledby={`alert-${a.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${a.severity}`}>{a.severity.toUpperCase()}</span><span className="status-tag">{alertStatuses[a.status] ?? a.status}</span><span className="type-label">{a.rule_id}</span></div><h3 id={`alert-${a.id}`}>{a.title}</h3><p>{a.explanation}</p><div className="case-meta"><span>Subject: {a.subject_ref}</span><span>Raised {formatWhen(a.created_at)}</span>{a.assigned_to && <span>Investigator: {person(a.assigned_to, me, people)}</span>}</div>
       <details className="evidence"><summary>Show {plural(a.event_ids.length, "evidence event")}</summary><ul>{a.event_ids.map(id => { const e = known.get(id); return <li key={id}>{e ? <><strong>{eventTypeLabel(e.event_type)}</strong> · {e.subject_ref} · {formatUtc(e.occurred_at)}</> : <>Older event, not in the latest 100</>} <span className="mono">{id.slice(0, 8)}</span></li>; })}</ul><Link href="/threat-detection">Open the event stream</Link></details>
       {a.disposition && <p className="disposition"><strong>Outcome:</strong> {a.disposition}</p>}</div>{canReview && <AlertAction id={a.id} status={a.status} assignedTo={a.assigned_to} me={me}/>}</article>)}</div>
     : view === "open" && response.data.length ? <EmptyState heading="No alerts need action" body="Every alert has been closed. New alerts appear here as detection rules raise them." action={{href: "/security-operations?view=closed", label: "See closed alerts"}}/>
@@ -180,7 +185,7 @@ async function AssetsPage() {
     {response.data.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Reported systems"><table><thead><tr><th scope="col">System</th><th scope="col">Type</th><th scope="col">Operating system</th><th scope="col">Last reported</th></tr></thead><tbody>{response.data.map(a=><tr key={a.id}><td><strong>{a.label}</strong><small className="table-sub">{a.external_ref}</small></td><td>{a.category.charAt(0).toUpperCase() + a.category.slice(1)}</td><td>{a.os_family ? a.os_family.charAt(0).toUpperCase() + a.os_family.slice(1) : "Unknown"}</td><td>{formatWhen(a.last_seen)}</td></tr>)}</tbody></table></div> : <EmptyState heading="No systems reported yet" body="A system appears here once an administrator enrolls a collector on it and the collector reports in. The Linux collector is a developer preview."/>}</section>;
 }
 
-async function FindingsPage({canReview, me, view}: {canReview: boolean; me: string; view: string}) {
+async function FindingsPage({canReview, me, view, people}: {canReview: boolean; me: string; view: string; people: People}) {
   const response = await securityApi<Finding[]>("/v1/findings");
   if (!response.ok) return <ApiWarning failure={response} returnTo="/vulnerabilities"/>;
   const toReview = response.data.filter(f => f.status === "reported");
@@ -191,12 +196,12 @@ async function FindingsPage({canReview, me, view}: {canReview: boolean; me: stri
   return <>{!canReview && <RoleNote>You have view-only access. Analysts, administrators and owners record review outcomes.</RoleNote>}
     <section className="panel"><div className="panel-heading"><div><h2>Weaknesses</h2><p>Most severe first. A report is not proof of exploitation or that a CVE applies.</p></div></div>
     <FilterTabs label="Filter weaknesses" base="/vulnerabilities" current={view} tabs={[{view: "to-review", label: "To review", count: toReview.length}, {view: "reviewed", label: "Reviewed", count: reviewed.length}, {view: "all", label: "All", count: response.data.length}]}/>
-    {shown.length ? <div className="case-list">{shown.map(f=><article className="case" key={f.id} aria-labelledby={`finding-${f.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${f.severity}`}>{f.severity.toUpperCase()}</span><span className="status-tag">{findingOutcomes[f.status] ?? f.status}</span><span className="type-label">{f.category}</span></div><h3 id={`finding-${f.id}`}>{f.title}</h3><div className="case-meta"><span>System: {f.asset_ref}</span><span>{f.cve_id || "No CVE reported"}</span><span>Evidence: {f.evidence_ref}</span><span>Last reported {formatWhen(f.last_seen)}</span></div>{f.verified_by && <p className="disposition">Reviewed by {person(f.verified_by, me)}</p>}</div>{canReview && <FindingAction id={f.id} title={f.title} reviewed={f.status !== "reported"}/>}</article>)}</div>
+    {shown.length ? <div className="case-list">{shown.map(f=><article className="case" key={f.id} aria-labelledby={`finding-${f.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${f.severity}`}>{f.severity.toUpperCase()}</span><span className="status-tag">{findingOutcomes[f.status] ?? f.status}</span><span className="type-label">{f.category}</span></div><h3 id={`finding-${f.id}`}>{f.title}</h3><div className="case-meta"><span>System: {f.asset_ref}</span><span>{f.cve_id || "No CVE reported"}</span><span>Evidence: {f.evidence_ref}</span><span>Last reported {formatWhen(f.last_seen)}</span></div>{f.verified_by && <p className="disposition">Reviewed by {person(f.verified_by, me, people)}</p>}</div>{canReview && <FindingAction id={f.id} title={f.title} reviewed={f.status !== "reported"}/>}</article>)}</div>
     : view === "to-review" && response.data.length ? <EmptyState heading="Nothing left to review" body="Every reported weakness has a recorded outcome. A weakness that is reported again comes back here." action={{href: "/vulnerabilities?view=reviewed", label: "See reviewed weaknesses"}}/>
     : <EmptyState heading="No weaknesses reported" body="Weaknesses appear here when enrolled collectors report them. None reported is not proof that your systems have none."/>}</section></>;
 }
 
-async function UpgradesPage({me, role}: {me: string; role: string}) {
+async function UpgradesPage({me, role, people}: {me: string; role: string; people: People}) {
   const [findings, proposals] = await Promise.all([securityApi<Finding[]>("/v1/findings"), securityApi<Proposal[]>("/v1/remediation-proposals")]);
   if (!findings.ok) return <ApiWarning failure={findings} returnTo="/security-upgrades"/>;
   if (!proposals.ok) return <ApiWarning failure={proposals} returnTo="/security-upgrades"/>;
@@ -212,8 +217,8 @@ async function UpgradesPage({me, role}: {me: string; role: string}) {
       <h3 id={`plan-${p.id}`}>{p.action_summary}</h3>
       <p><strong>Fixes:</strong> {titles.get(p.finding_id) ?? "A weakness that is no longer in the latest 100"}</p>
       <p><strong>Impact:</strong> {p.impact_summary}</p><p><strong>Rollback:</strong> {p.rollback_plan}</p>
-      <div className="case-meta"><span>Proposed by {person(p.requested_by, me)}</span><span>{formatWhen(p.created_at)}</span><span>Nothing runs automatically</span></div>
-      {p.status !== "pending" && <p className="disposition">{p.status === "approved" ? "Approved" : "Rejected"} by {person(p.approved_by, me)}{p.decision_note ? ": " + p.decision_note : ""}</p>}</div>
+      <div className="case-meta"><span>Proposed by {person(p.requested_by, me, people)}</span><span>{formatWhen(p.created_at)}</span><span>Nothing runs automatically</span></div>
+      {p.status !== "pending" && <p className="disposition">{p.status === "approved" ? "Approved" : "Rejected"} by {person(p.approved_by, me, people)}{p.decision_note ? ": " + p.decision_note : ""}</p>}</div>
       {isOwner && <ProposalDecision id={p.id} status={p.status} ownRequest={p.requested_by === me}/>}</article>;
   };
   return <>{!canReview ? <RoleNote>You have view-only access. Analysts propose fix plans and organization owners decide them.</RoleNote>
@@ -226,7 +231,7 @@ async function UpgradesPage({me, role}: {me: string; role: string}) {
   </>;
 }
 
-async function CompliancePage({canAudit, me}: {canAudit: boolean; me: string}) {
+async function CompliancePage({canAudit, me, people}: {canAudit: boolean; me: string; people: People}) {
   const [response, audit] = await Promise.all([securityApi<Readiness>("/v1/compliance/readiness"), canAudit ? securityApi<AuditEntry[]>("/v1/audit") : Promise.resolve(null)]);
   if (!response.ok) return <ApiWarning failure={response} returnTo="/compliance-reports"/>;
   return <><Warning>These are counts of recorded evidence, not a compliance assessment or certification. {response.data.limitations}.</Warning><section className="panel"><div className="panel-heading"><div><h2>Recorded evidence</h2><p>Counts only. They do not show that a control works.</p></div></div>
@@ -235,7 +240,7 @@ async function CompliancePage({canAudit, me}: {canAudit: boolean; me: string}) {
   <section className="panel"><div className="panel-heading"><div><h2>Audit trail</h2><p>Who did what in this workspace, newest first.</p></div>{audit?.ok && <span className="label-pill">latest {plural(Math.min(audit.data.length, 25), "entry", "entries")}</span>}</div>
     {!canAudit ? <p className="info-text">The audit trail is available to analysts, administrators and owners.</p>
       : !audit?.ok ? <ApiWarning failure={audit ?? {ok: false, status: 503, error: "The audit trail could not be loaded."}} returnTo="/compliance-reports"/>
-      : audit.data.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Audit trail"><table><thead><tr><th scope="col">What happened</th><th scope="col">Who</th><th scope="col">When</th><th scope="col">Record</th></tr></thead><tbody>{audit.data.slice(0, 25).map((e, i) => <tr key={i}><td>{auditActionLabel(e.action)}</td><td>{person(e.actor_ref, me)}</td><td>{formatWhen(e.occurred_at)}</td><td className="mono">{e.target_ref.slice(0, 12)}</td></tr>)}</tbody></table></div>
+      : audit.data.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Audit trail"><table><thead><tr><th scope="col">What happened</th><th scope="col">Who</th><th scope="col">When</th><th scope="col">Record</th></tr></thead><tbody>{audit.data.slice(0, 25).map((e, i) => <tr key={i}><td>{auditActionLabel(e.action)}</td><td>{person(e.actor_ref, me, people)}</td><td>{formatWhen(e.occurred_at)}</td><td className="mono">{e.target_ref.slice(0, 12)}</td></tr>)}</tbody></table></div>
       : <p className="info-text">No activity has been recorded yet.</p>}
   </section></>;
 }

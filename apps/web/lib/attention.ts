@@ -11,11 +11,13 @@ function tone(severities: string[]): AttentionItem["tone"] {
   return top === 0 ? "critical" : top === 1 ? "high" : "normal";
 }
 
+// Name every known level ("1 medium", not "1 other"): a lone medium alert
+// summarised as "1 not started · 1 other" read like two alerts.
+const LEVELS = ["critical", "high", "medium", "low"];
 function bySeverity(severities: string[]) {
-  const critical = severities.filter(s => s === "critical").length;
-  const high = severities.filter(s => s === "high").length;
-  const other = severities.length - critical - high;
-  return [critical && `${critical} critical`, high && `${high} high`, other && `${other} other`].filter(Boolean).join(" · ");
+  const counts = LEVELS.map(level => [level, severities.filter(s => s === level).length] as const);
+  const unrated = severities.filter(s => !LEVELS.includes(s)).length;
+  return [...counts.filter(([, n]) => n).map(([level, n]) => `${n} ${level}`), unrated && `${unrated} unrated`].filter(Boolean).join(" · ");
 }
 
 export function attentionItems({alerts, findings, proposals, role, me}: {

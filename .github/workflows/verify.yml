@@ -27,6 +27,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
+      - uses: actions/setup-node@v4
+        # Runs the collector-ingress Worker against the API's verifier in pytest.
+        with: {node-version: '24'}
       - name: Install pinned major dependencies and test extras
         run: python -m pip install -e './services/api[test]'
       - name: Create isolated PostgreSQL schema and least-privilege role
@@ -40,7 +43,7 @@ jobs:
           ONESA_RLS_TEST_APP_URL: postgresql+psycopg://onesa_api:ci-local-rls-user@127.0.0.1:5432/onesa_security_test  # pragma: allowlist secret
         run: python -m pytest -q
       - name: Check syntax
-        run: python -m compileall -q services/api/app agents/linux
+        run: python -m compileall -q services/api/app agents/linux && node --check deploy/cloudflare/collector-ingress.js
       - name: Enforce synthetic guardrail latency budget
         working-directory: services/api
         run: python tests/benchmark_guardrail.py

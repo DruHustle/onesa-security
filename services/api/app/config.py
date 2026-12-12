@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 import ipaddress
 from os import environ
+import re
 from urllib.parse import urlsplit
 
 
@@ -13,6 +14,10 @@ class Settings:
     upstream_key: str | None = None
     upstream_model: str | None = None
     collector_mtls_required: bool = True
+    # Raw 32-byte Ed25519 public key (base64) of the edge that signs collector
+    # mTLS assertions, and the collector hostname those assertions must name.
+    collector_ingress_public_key: str | None = None
+    collector_ingress_host: str | None = None
 
     @classmethod
     def from_env(cls):
@@ -46,6 +51,18 @@ class Settings:
             # A mistyped or inherited public deployment configuration must
             # never silently disable the independent collector certificate gate.
             raise RuntimeError("Collector mTLS can only be disabled for explicitly isolated development")
+        ingress_key = environ.get("COLLECTOR_INGRESS_PUBLIC_KEY", "").strip() or None
+        ingress_host = environ.get("COLLECTOR_INGRESS_HOST", "").strip().lower() or None
+        if bool(ingress_key) != bool(ingress_host):
+            raise RuntimeError("COLLECTOR_INGRESS_PUBLIC_KEY and COLLECTOR_INGRESS_HOST must be set together")
+        if ingress_host and not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", ingress_host):
+            raise RuntimeError("COLLECTOR_INGRESS_HOST must be a DNS hostname")
+        if ingress_key:
+            from .ingress import load_public_key
+            try:
+                load_public_key(ingress_key)
+            except ValueError as exc:
+                raise RuntimeError(str(exc)) from None
         return cls(
             database_url=environ.get("DATABASE_URL", ""),
             oidc_issuer=issuer if issuer.endswith("/") else issuer + "/",
@@ -54,4 +71,6 @@ class Settings:
             upstream_key=environ.get("AI_UPSTREAM_API_KEY") or None,
             upstream_model=environ.get("AI_UPSTREAM_MODEL") or None,
             collector_mtls_required=mtls_value == "true",
+            collector_ingress_public_key=ingress_key,
+            collector_ingress_host=ingress_host,
         )

@@ -36,6 +36,7 @@ class CollectorTests(unittest.TestCase):
             ]
             with patch.object(sys, "argv", argv), patch("urllib.request.urlopen") as request:
                 request.return_value.__enter__.return_value.status = 200
+                request.return_value.__enter__.return_value.read.return_value = b"{}"
                 runpy.run_path(str(Path(collector.__file__)), run_name="__main__")
                 self.assertGreaterEqual(request.call_count, 1)
 
@@ -54,6 +55,63 @@ class CollectorTests(unittest.TestCase):
             with self.subTest(origin=origin), patch("collector.urlopen") as network:
                 with self.assertRaises(ValueError):
                     collector.send(origin, "no-such-credential-file", None)
+                network.assert_not_called()
+
+
+class SshFailureTests(unittest.TestCase):
+    NOW = __import__("datetime").datetime(2026, 12, 12, 15, 30, tzinfo=__import__("datetime").timezone.utc)
+
+    def read(self, lines, **kwargs):
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".log") as log:
+            log.write("\n".join(lines) + "\n")
+            log.flush()
+            return collector.ssh_failures(log.name, "linux-abc", now=self.NOW, **kwargs)
+
+    def test_reports_only_failed_ssh_sign_ins_in_window(self):
+        events, skipped = self.read([
+            "2026-12-12T15:28:01.123456+00:00 host sshd[41]: Failed password for invalid user admin from 192.0.2.7 port 50122 ssh2",
+            "2026-12-12T15:28:02.000001+00:00 host sshd-session[42]: Failed password for root from 192.0.2.7 port 50123 ssh2",
+            "2026-12-12T16:28:03+01:00 host sshd[43]: Failed publickey for deploy from 192.0.2.8 port 50124 ssh2",
+            "2026-12-12T15:28:04+00:00 host sshd[44]: Accepted publickey for deploy from 192.0.2.8 port 50125 ssh2",
+            "2026-12-12T15:28:05+00:00 host sudo: pam_unix(sudo:auth): authentication failure; user=deploy",
+            "2026-12-12T14:00:00+00:00 host sshd[45]: Failed password for root from 192.0.2.7 port 50126 ssh2",
+            "Dec 12 15:29:00 host sshd[46]: Failed password for root from 192.0.2.7 port 50127 ssh2",
+        ])
+        self.assertEqual([e["subject_ref"] for e in events], ["ssh-user:admin", "ssh-user:root", "ssh-user:deploy"])
+        self.assertEqual(skipped, 1, "the traditional-format line is counted as skipped")
+        self.assertTrue(all(e["event_type"] == "auth.failure" and e["asset_ref"] == "linux-abc" for e in events))
+        self.assertEqual(events[2]["occurred_at"], "2026-12-12T16:28:03+01:00")
+        blob = str(events)
+        self.assertNotIn("192.0.2", blob)
+        self.assertNotIn("port", blob)
+
+    def test_hashes_implausible_user_names_and_ids_are_stable(self):
+        line = "2026-12-12T15:29:00+00:00 host sshd[7]: Failed password for invalid user $(reboot) from 192.0.2.1 port 1 ssh2"
+        first, _ = self.read([line])
+        again, _ = self.read([line])
+        self.assertTrue(first[0]["subject_ref"].startswith("ssh-user-hash:"))
+        self.assertNotIn("reboot", first[0]["subject_ref"])
+        self.assertEqual(first[0]["external_id"], again[0]["external_id"])
+        import re
+        for event in first:
+            self.assertRegex(event["external_id"], r"^[A-Za-z0-9_.:-]{8,120}$")
+            self.assertRegex(event["subject_ref"], r"^[A-Za-z0-9_.:-]{3,120}$")
+            self.assertIsNotNone(re.match(r"^\d{4}-", event["occurred_at"]))
+
+    def test_client_key_must_be_private_and_paired(self):
+        with tempfile.TemporaryDirectory() as directory:
+            credential = Path(directory) / "token"
+            credential.write_text("t", encoding="utf-8")
+            credential.chmod(0o600)
+            key = Path(directory) / "client.key"
+            key.write_text("k", encoding="utf-8")
+            key.chmod(0o644)
+            with patch("collector.urlopen") as network:
+                with self.assertRaises(ValueError):
+                    collector.send("https://security.example.invalid", str(credential), None,
+                                   client_cert=str(key), client_key=str(key))
+                with self.assertRaises(ValueError):
+                    collector.send("https://security.example.invalid", str(credential), None, client_cert=str(key))
                 network.assert_not_called()
 
 

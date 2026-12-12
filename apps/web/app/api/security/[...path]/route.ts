@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth0, identityConfigured } from "../../../../lib/auth0";
 import { securityApi } from "../../../../lib/server-api";
 
-const readable = new Set(["overview", "assets", "events", "alerts", "findings", "remediation-proposals", "compliance/readiness", "ai/policy", "ai/agent-traces", "audit"]);
+const readable = new Set(["overview", "collectors", "assets", "events", "alerts", "findings", "remediation-proposals", "compliance/readiness", "ai/policy", "ai/agent-traces", "audit"]);
 const uuid = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 
 type RouteContext = {params: Promise<{path: string[]}>};
@@ -25,6 +25,8 @@ async function handleRequest(req: NextRequest, context: RouteContext) {
     else if (method === "PATCH" && new RegExp(`^alerts/${uuid}$`).test(relative)) { /* allowed */ }
     else if (method === "PUT" && relative === "ai/policy") { /* allowed: admins and owners, checked by the API with fresh MFA */ }
     else if (method === "POST" && relative === "remediation-proposals") { /* allowed */ }
+    else if (method === "POST" && relative === "collectors") { /* allowed: admins and owners, checked by the API with fresh MFA */ }
+    else if (method === "POST" && new RegExp(`^collectors/${uuid}/revoke$`).test(relative)) { /* allowed: admins and owners, checked by the API with fresh MFA */ }
     else if (method === "POST" && new RegExp(`^remediation-proposals/${uuid}/decision$`).test(relative)) { /* allowed */ }
     else if (method === "POST" && new RegExp(`^findings/${uuid}/resolve$`).test(relative)) { /* allowed */ }
     else return NextResponse.json({error: "Not found"}, {status: 404});

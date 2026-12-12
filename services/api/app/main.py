@@ -11,7 +11,7 @@ from sqlalchemy import func, inspect as sqlalchemy_inspect, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .auth import Principal, authorize_collector, authorize_member, require_role, verify_access_token
+from .auth import ROLE_RANK, Principal, authorize_collector, authorize_member, require_role, verify_access_token
 from .config import Settings
 from .database import db_factory
 from .detection import evaluate_event
@@ -179,6 +179,28 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         db.commit()
         return {"collector_id": collector.id, "credential": credential,
                 "expires_at": collector.expires_at, "warning": "Secret is returned only once; install in a protected file. Production mTLS required."}
+
+    @app.get("/v1/collectors")
+    def list_collectors(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+        # Reading the list needs the admin role but not a fresh factor; every change still does.
+        # Credentials and their digests are never returned after enrollment.
+        if ROLE_RANK[p.role] < ROLE_RANK["admin"]:
+            raise HTTPException(403, "Insufficient organization role")
+        reported = {row[0]: (row[1], row[2]) for row in db.execute(
+            select(Asset.collector_id, func.count(Asset.id), func.max(Asset.last_seen))
+            .where(Asset.tenant_id == p.tenant_id).group_by(Asset.collector_id))}
+        items = db.scalars(select(Collector).where(Collector.tenant_id == p.tenant_id)
+                           .order_by(Collector.created_at.desc()).limit(200)).all()
+        current = now()
+        def state(c):
+            if c.revoked:
+                return "revoked"
+            expires = c.expires_at if c.expires_at.tzinfo else c.expires_at.replace(tzinfo=timezone.utc)
+            return "expired" if expires <= current else "active"
+        return {"uploads": "mtls_required" if cfg.collector_mtls_required else "isolated_development",
+                "collectors": [{"id": c.id, "name": c.name, "status": state(c), "created_at": c.created_at,
+                                "expires_at": c.expires_at, "systems": reported.get(c.id, (0, None))[0],
+                                "last_report": reported.get(c.id, (0, None))[1]} for c in items]}
 
     @app.post("/v1/collectors/{collector_id}/revoke")
     def revoke_collector(collector_id: UUID, p: Principal = Depends(current_principal),

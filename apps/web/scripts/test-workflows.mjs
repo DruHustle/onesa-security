@@ -56,7 +56,11 @@ test("the overview lists only real work, most severe first", () => {
     ["alerts", "high", "2 alerts need action", "/security-operations"],
     ["findings", "critical", "1 weakness to review", "/vulnerabilities"],
   ]);
-  assert.equal(items[0].detail, "1 not started · 1 under investigation · 1 high · 1 other");
+  assert.equal(items[0].detail, "1 not started · 1 under investigation · 1 high · 1 low");
+  const lone = attentionItems({alerts: [{status: "open", severity: "medium"}], findings: [], proposals: [], role: "owner", me: "u1"});
+  assert.equal(lone[0].detail, "1 not started · 1 medium", "one alert never reads like two");
+  const odd = attentionItems({alerts: [{status: "open", severity: "informational"}, {status: "open", severity: "critical"}], findings: [], proposals: [], role: "owner", me: "u1"});
+  assert.equal(odd[0].detail, "2 not started · 1 critical · 1 unrated");
   assert.deepEqual(attentionItems({alerts: [], findings: [], proposals: [], role: "owner", me: "u1"}), []);
 });
 

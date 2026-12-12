@@ -15,7 +15,16 @@ export function roleLabel(role: string) {
 
 export const signOutPath = "/session/sign-out";
 
-export function Shell({children, active, name, role, organization}: {children: React.ReactNode; active: string; name?: string; role: string; organization?: string | null}) {
+export type Attention = {alerts_active: number; findings_to_review: number; plans_for_your_decision: number};
+
+/** Work this member can act on: viewers act on nothing, owners also decide fix plans. */
+export function waitingForYou(attention: Attention | undefined, role: string) {
+  if (!attention || role === "viewer") return 0;
+  return attention.alerts_active + attention.findings_to_review + (role === "owner" ? attention.plans_for_your_decision : 0);
+}
+
+export function Shell({children, active, name, role, organization, attention}: {children: React.ReactNode; active: string; name?: string; role: string; organization?: string | null; attention?: Attention}) {
+  const waiting = waitingForYou(attention, role);
   const available = sections.filter(section => canOpenSection(section, role));
   return (
     <div className="shell">
@@ -34,7 +43,7 @@ export function Shell({children, active, name, role, organization}: {children: R
         <div className="sidebar-bottom"><span>Shows only what your organization’s connected sources report.</span><a href="https://docs.onesa.eu">Help and documentation</a></div>
       </aside>
       <div className="workspace">
-        <header className="topbar"><div className="topbar-right"><span className="avatar" aria-hidden="true">{name?.slice(0,1).toUpperCase() || "U"}</span><span className="session-name">{name || "Signed-in user"}</span><a href={signOutPath} className="signout">Sign out</a></div></header>
+        <header className="topbar"><div className="topbar-right">{waiting > 0 && <Link href="/#attention-heading" className="needs-you" aria-label={`${waiting.toLocaleString("en")} waiting for you: open the overview`}><Icon name="bell"/><span>{waiting > 99 ? "99+" : waiting.toLocaleString("en")}<span className="needs-you-label"> waiting for you</span></span></Link>}<span className="avatar" aria-hidden="true">{name?.slice(0,1).toUpperCase() || "U"}</span><span className="session-name">{name || "Signed-in user"}</span><a href={signOutPath} className="signout">Sign out</a></div></header>
         <main className="content" id="main-content">{children}</main>
         <Announcer/>
         <footer className="footer">Onesa Security · Data comes only from your organization’s connected sources; features that are not ready are marked Planned. · <a href="https://docs.onesa.eu">Documentation</a></footer>

@@ -23,7 +23,9 @@ listed there. Keep Vercel Authentication on `security.onesa.eu` until then.
   - `api.env`: `DATABASE_URL` for the runtime role `onesa_api` (`NOBYPASSRLS`,
     not superuser), `OIDC_ISSUER=https://auth.onesa.eu/`, and
     `OIDC_AUDIENCE=https://api.portal.onesa.eu` (the shared-client exception in
-    `docs/security/COMMISSIONING_CONTRACT.md`).
+    `docs/security/COMMISSIONING_CONTRACT.md`), and the collector ingress
+    `COLLECTOR_INGRESS_PUBLIC_KEY` (the edge Worker's public Ed25519 key) and
+    `COLLECTOR_INGRESS_HOST=security-collector.onesa.eu`.
   - `schema-grants.sql`, the runtime rights:
     - `onesa_api` gets SELECT, INSERT and UPDATE;
     - except no UPDATE on `audit_entries`;
@@ -35,8 +37,11 @@ listed there. Keep Vercel Authentication on `security.onesa.eu` until then.
 - **Ingress**: Cloudflare tunnel `onesa-oracle-production-api` routes
   `security-api.onesa.eu → http://127.0.0.1:18088`, ahead of the 404 catch-all.
   DNS is a proxied CNAME to the tunnel.
-  - Collector event endpoints **fail closed**: the API requires verified mTLS
-    from trusted ingress middleware, and this ingress provides none.
+  - Collectors write only through `security-collector.onesa.eu`, which uses the
+    same tunnel and port. Cloudflare checks the client certificate there, and the
+    Worker `onesa-security-collector-ingress` signs what it verified; see
+    `docs/security/COLLECTOR_INGRESS.md`. Collector writes sent to
+    `security-api.onesa.eu` are refused.
   - User endpoints require a signed Onesa token (`products == ["security"]`)
     plus tenant membership.
 - **Web app**: Vercel Production has

@@ -115,5 +115,21 @@ class SshFailureTests(unittest.TestCase):
                 network.assert_not_called()
 
 
+class RequestTests(unittest.TestCase):
+    def test_every_request_names_the_agent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            credential = Path(directory) / "token"
+            credential.write_text("test-only-token", encoding="utf-8")
+            credential.chmod(0o600)
+            with patch("collector.urlopen") as network, patch("collector.snapshot",
+                    return_value={"external_ref": "linux-abc", "category": "endpoint", "label": "h", "os_family": "linux"}):
+                network.return_value.__enter__.return_value.status = 200
+                network.return_value.__enter__.return_value.read.return_value = b"{}"
+                collector.send("https://security.example.invalid", str(credential), None)
+                sent = network.call_args.args[0]
+                self.assertEqual(sent.get_header("User-agent"), collector.USER_AGENT)
+                self.assertNotIn("urllib", collector.USER_AGENT.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

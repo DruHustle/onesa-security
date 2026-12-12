@@ -102,3 +102,39 @@ Until the API has rolled, collector writes are refused, so nothing fails open.
   certificates per zone.
 - **Agent scope.** The Linux preview agent is not a hardened endpoint agent; see
   `agents/linux/README.md`.
+
+## Live qualification, 2026-12-12
+
+This was a restricted engineering check on the production stack: API `20d36ee` (#39), Worker code sha256 `9a447152…`.
+
+**Setup:**
+- **Test host:** a disposable Ubuntu 26.04 container on an operator workstation, not a production endpoint.
+  - It ran real OpenSSH 10.2 and rsyslog, with RFC 3339 timestamps.
+  - The agent ran as an unprivileged user in the `adm` group.
+- **Test collector:** enrolled offline from a credential digest, valid for 1 day. The credential never left the test host.
+- **Certificates:** keys were generated on the test host. Cloudflare's managed CA signed three requests: the collector's own, a second for the same collector (used to test revocation), and one for a different collector ID.
+
+**Event to alert:** the agent, presenting its certificate, sent the host asset and 6 `auth.failure` events. These came from real failed password sign-ins against the host's sshd for a local test account. They raised **ONESA-AUTH-003 "Repeated authentication failures"**, which the signed-in owner saw on Security Operations with all 6 events as evidence.
+
+**Refusals, checked live:**
+
+| Request to `security-collector.onesa.eu` | Result |
+| --- | --- |
+| Valid certificate + credential | 200 |
+| No client certificate | 403 at the Worker |
+| Self-signed certificate with the right subject | 403 at the Worker |
+| Revoked certificate (refused on the first request after revocation) | 403 at the Worker |
+| Cloudflare-issued certificate for a different collector ID | 403 at the API: "Client certificate was not issued to this collector" |
+| Valid certificate, wrong credential | 401 at the API |
+| Valid certificate + a forged assertion header | 200: the Worker replaces the header with its own |
+| Paths other than collector writes; GET | 404 at the Worker |
+
+**Requests to `security-api.onesa.eu`:** a collector credential with a forged assertion gets 403 ("Collector mutual TLS verification required"). A forged assertion sent locally on the host also gets 403.
+
+**Found during the run:** Cloudflare's browser integrity check bans the default `Python-urllib` user agent (error 1010). The agent now sends `onesa-security-collector/0.2 (linux-preview)`.
+
+**Test data left behind:**
+- **Kept:** the qualification alert, its events and the test host's asset.
+- **Remove:** a probe asset labelled `probe`, created by a manual curl during the run.
+- **Credential:** the collector expires after 1 day.
+- **Certificates:** the extra test certificates were revoked.

@@ -31,6 +31,16 @@ class Membership(Base):
     __table_args__ = (ForeignKeyConstraint(["tenant_id"], ["organizations.id"]),)
 
 
+class MemberProfile(Base):
+    """Display name a member's own verified Onesa sign-in reports; keyed by subject, never by email."""
+    __tablename__ = "member_profiles"
+    tenant_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (ForeignKeyConstraint(["tenant_id"], ["organizations.id"]),)
+
+
 class Collector(Base):
     __tablename__ = "collectors"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)

@@ -8,8 +8,8 @@ have been accepted by an authorized operator.
   immutable image digest (`ONESA_SECURITY_IMAGE`). Do not use `:latest`.
 - Provision PostgreSQL independently with a migration owner, a separate
   `onesa_api` runtime account with `NOBYPASSRLS`, TLS and tested backups.
-  Apply `001_initial.sql`, `002_findings_and_approvals.sql` and
-  `003_ai_agent_spans.sql` **in order only once to a new database**. Existing
+  Apply `001_initial.sql`, `002_findings_and_approvals.sql`,
+  `003_ai_agent_spans.sql` and `004_member_profiles.sql` **in order only once to a new database**. Existing
   installations must apply only unapplied migrations after reviewing schema state.
 - Keep `/etc/onesa/security/api.env` outside Git and readable only by
   authorized host operators. It must provide an approved `DATABASE_URL`,

@@ -84,7 +84,7 @@ function GetStarted({canReview}: {canReview: boolean}) {
   return <section className="panel" aria-labelledby="get-started-heading">
     <div className="panel-heading"><div><h2 id="get-started-heading">Bring your workspace to life</h2><p>No data has been reported to this workspace yet. Nothing here is sample data.</p></div></div>
     <ol className="steps">
-      <li><strong>Connect a collector to each system you want to watch.</strong><span>An administrator enrolls collectors through the Onesa Security API today; enrolling from this page is planned. Ask your Onesa contact for the collector guide.</span></li>
+      <li><strong>Connect a collector to each system you want to watch.</strong><span>Administrators and owners add collectors under <Link href="/integrations">Integrations</Link>. Ask your Onesa contact for the collector guide.</span></li>
       <li><strong>Check that your systems appear.</strong><span>Each enrolled system shows on <Link href="/assets-endpoints">Assets &amp; Endpoints</Link> once it reports.</span></li>
       <li><strong>Alerts and weaknesses then arrive on their own.</strong><span>{canReview ? "You can triage them on Security Operations and Vulnerabilities." : "Analysts triage them; you can follow along on every page."}</span></li>
       <li><strong>Try the AI guardrail check now.</strong><span>It needs no collector: <Link href="/ai-security">check a prompt against your policy</Link>.</span></li>

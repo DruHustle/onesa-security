@@ -2,7 +2,7 @@ import Link from "next/link";
 import {cookies} from "next/headers";
 import {redirect} from "next/navigation";
 import {auth0, identityConfigured, registrationReviewPath} from "../lib/auth0";
-import {securityApi} from "../lib/server-api";
+import {securityApi, securityWorkQueue} from "../lib/server-api";
 import {Shell, SectionHeader, WorkspaceAccess, roleLabel, type Attention} from "../components/Shell";
 import {SecurityWelcome, signInNoticeText, type SignInNotice} from "../components/SecurityWelcome";
 import {renewEndedSession} from "../lib/session-renewal";
@@ -35,9 +35,9 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
   const data = response.data;
   if (!isWorkspaceRole(data.role)) return <WorkspaceAccess title="Role not recognised" message="Your organization role could not be verified. Ask an organization owner to check your membership."/>;
   const [alerts, findings, proposals] = await Promise.all([
-    securityApi<AttentionAlert[]>("/v1/alerts"),
-    securityApi<AttentionFinding[]>("/v1/findings"),
-    securityApi<AttentionProposal[]>("/v1/remediation-proposals"),
+    securityWorkQueue<AttentionAlert[]>("/v1/alerts"),
+    securityWorkQueue<AttentionFinding[]>("/v1/findings"),
+    securityWorkQueue<AttentionProposal[]>("/v1/remediation-proposals"),
   ]);
   const queuesLoaded = alerts.ok && findings.ok && proposals.ok;
   const items = queuesLoaded ? attentionItems({alerts: alerts.data, findings: findings.data, proposals: proposals.data,
@@ -56,13 +56,13 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
     <SectionHeader kicker="Overview" icon="overview" title="Security overview" description={`Where ${organization} needs you today, from what your connected sources report.`}/>
     <div className="header-trailing"><span className="data-chip">As of {formatUtc(new Date().toISOString())}</span><a href="/">Refresh</a><span>Your role: {roleLabel(data.role)}</span></div>
     {firstRun ? <GetStarted canReview={hasAnalystAccess(data.role)}/> : <section className="panel" aria-labelledby="attention-heading">
-      <div className="panel-heading"><div><h2 id="attention-heading">Where you’re needed</h2><p>Open work across alerts, weaknesses and fix plans.</p></div></div>
+      <div className="panel-heading"><div><h2 id="attention-heading">Where you’re needed</h2><p>Up to 100 open alerts, unreviewed weaknesses and pending fix plans per queue.</p></div></div>
       {!queuesLoaded ? <p className="info-text">Open work could not be loaded just now. Refresh the page to try again.</p>
         : items.length ? <ul className="attention-list">{items.map(item => <li key={item.key} className={`attention-item ${item.tone}`}>
           <div><strong>{item.title}</strong><span>{item.detail}</span></div>
           <Link className="attention-link" href={item.href}>{item.action}<span className="visually-hidden">: {item.title}</span></Link>
         </li>)}</ul>
-        : <p className="info-text">Nothing needs attention right now. This covers only what your connected sources have reported.</p>}
+        : <p className="info-text">No open work appears in these queues.</p>}
     </section>}
     <h2 className="visually-hidden">Totals</h2>
     <div className="stats">{cards.map(card => {

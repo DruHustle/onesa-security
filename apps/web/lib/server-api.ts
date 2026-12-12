@@ -15,7 +15,15 @@ export function ownDisplayName(user: {name?: unknown; nickname?: unknown} | unde
   return undefined;
 }
 
-export async function securityApi<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
+export function securityApi<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
+  return requestSecurity<T>(path, init, false);
+}
+
+export function securityWorkQueue<T>(path: "/v1/alerts" | "/v1/findings" | "/v1/remediation-proposals"): Promise<ApiResult<T>> {
+  return requestSecurity<T>(path, undefined, true);
+}
+
+async function requestSecurity<T>(path: string, init: RequestInit | undefined, includeOpen: boolean): Promise<ApiResult<T>> {
   // Never fetch a URL or tenant ID supplied by a browser. Only known relative API paths.
   if (!/^\/v1\/[a-z0-9/-]+$/.test(path)) return {ok: false, status: 400, error: "Invalid API path"};
   const config = readSecurityApiConfig();
@@ -30,7 +38,7 @@ export async function securityApi<T>(path: string, init?: RequestInit): Promise<
     return sessionEnded;
   }
   try {
-    const response = await fetch(config.origin + path, {
+    const response = await fetch(config.origin + path + (includeOpen ? "?include_open=true" : ""), {
       ...init, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
       headers: {
         "Authorization": `Bearer ${token}`,

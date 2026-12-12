@@ -1,4 +1,4 @@
-// What needs attention, derived from the queues the API already returns (latest 100 each).
+// What needs attention, derived from the queues the API already returns (up to 100 open items per queue).
 import {plural, severityRank} from "./format";
 
 export type AttentionAlert = {status: string; severity: string};

@@ -107,6 +107,55 @@ test("an AI check explains its decision in plain words", async ({page}) => {
   await expect(page.getByText("Blocked", {exact: true})).toBeVisible();
   await expect(page.getByText(/attempt to override the AI’s instructions/)).toBeVisible();
   await expectAccessible(page, "AI check result");
+  await expect(page.getByText("Only administrators and owners can change this policy.")).toBeVisible();
+  await expect(page.getByRole("button", {name: "Save policy"})).toHaveCount(0);
+});
+
+test("an admin changes the AI guardrail policy, and the choice survives the multi-factor check", async ({page}) => {
+  await signIn(page, "admin", {mfa: "stale", returnTo: "/ai-security"});
+  const policy = page.locator(".panel").filter({has: page.getByRole("heading", {name: "Your guardrail policy"})});
+  await expect(policy.getByRole("button", {name: "Save policy"})).toBeDisabled();
+  await policy.getByRole("checkbox", {name: /Mask email addresses/}).uncheck();
+  await expect(policy.getByText("Warning: email addresses will reach the model unmasked.")).toBeVisible();
+  await expectAccessible(page, "policy editor with a change");
+  await policy.getByRole("button", {name: "Save policy"}).click();
+  await policy.getByRole("link", {name: "Verify with multi-factor authentication"}).click();
+  await expect(page.getByText("Multi-factor check requested")).toBeVisible();
+  await page.getByRole("button", {name: "admin", exact: true}).click();
+  await expect(page).toHaveURL(/\/ai-security$/);
+  const back = page.locator(".panel").filter({has: page.getByRole("heading", {name: "Your guardrail policy"})});
+  await expect(back.getByRole("checkbox", {name: /Mask email addresses/})).not.toBeChecked();
+  await back.getByRole("button", {name: "Save policy"}).click();
+  await expect(announcement(page)).toContainText("Guardrail policy saved.");
+  await expect(back.locator(".info-list")).toContainText("Policy version1");
+  await expect(back.locator(".info-list")).toContainText("Mask email addressesOff");
+  await expect(back.getByRole("button", {name: "Save policy"})).toBeDisabled();
+});
+
+test("an admin adds a collector, copies its one-time credential, and revokes it", async ({page}) => {
+  await signIn(page, "admin", {mfa: "stale", returnTo: "/integrations"});
+  await expect(page.getByRole("heading", {name: "Integrations", level: 1})).toBeVisible();
+  await expect(page.getByRole("listitem").filter({hasText: "e2e-linux-collector"})).toContainText("Active");
+  await page.getByLabel("Collector name").fill("Head office servers");
+  await page.getByRole("button", {name: "Add collector"}).click();
+  await page.getByRole("link", {name: "Verify with multi-factor authentication"}).click();
+  await expect(page.getByText("Multi-factor check requested")).toBeVisible();
+  await page.getByRole("button", {name: "admin", exact: true}).click();
+  await expect(page).toHaveURL(/\/integrations$/);
+  await expect(page.getByLabel("Collector name")).toHaveValue("Head office servers");
+  await page.getByRole("button", {name: "Add collector"}).click();
+  await expect(page.getByRole("heading", {name: "Copy the credential for “Head office servers” now"})).toBeVisible();
+  await expect(page.getByLabel("Collector credential")).toHaveValue(/^[0-9a-f-]{36}\.[A-Za-z0-9_-]{40,}$/);
+  await expectAccessible(page, "one-time collector credential");
+  await page.getByRole("button", {name: "I have stored it"}).click();
+  const added = page.getByRole("listitem").filter({hasText: "Head office servers"});
+  await expect(added).toContainText("Active");
+  await expect(page.getByLabel("Collector credential")).toHaveCount(0);
+  await added.getByRole("button", {name: "Revoke"}).click();
+  await added.getByRole("button", {name: "Revoke now"}).click();
+  await expect(announcement(page)).toContainText("Collector “Head office servers” revoked.");
+  await expect(added).toContainText("Revoked");
+  await expect(added.getByRole("button", {name: "Revoke"})).toHaveCount(0);
 });
 
 test("a viewer is told what they can do instead of meeting dead ends", async ({page}) => {

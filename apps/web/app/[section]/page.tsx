@@ -5,14 +5,16 @@ import {auth0, identityConfigured} from "../../lib/auth0";
 import {auditActionLabel, eventTypeLabel, formatUtc, formatWhen, parseUtc, plural, severityRank} from "../../lib/format";
 import {safeReturnPath} from "../../lib/sign-in";
 import {securityApi} from "../../lib/server-api";
-import {canOpenSection, hasAnalystAccess, featureSignInPath, sectionAudience, sections} from "../../lib/nav";
+import {canOpenSection, hasAdminAccess, hasAnalystAccess, featureSignInPath, sectionAudience, sections} from "../../lib/nav";
 import {Shell, SectionHeader, EmptyState, Warning, RoleNote, WorkspaceAccess, roleLabel} from "../../components/Shell";
 import {renewEndedSession} from "../../lib/session-renewal";
 import {ApiWarning} from "../../components/ApiWarning";
 import {AgentTraceLive} from "../../components/AgentTraceLive";
 import {GuardrailTester} from "../../components/GuardrailTester";
+import {PolicyEditor} from "../../components/PolicyEditor";
 import {AlertAction} from "../../components/AlertAction";
 import {FindingAction, ProposalCreator, ProposalDecision} from "../../components/ReviewActions";
+import {CollectorEnroll, CollectorRevoke} from "../../components/CollectorAdmin";
 
 type Asset = {id: string; label: string; category: string; os_family: string|null; external_ref: string; last_seen: string};
 type Event = {id: string; event_type: string; subject_ref: string; occurred_at: string};
@@ -21,6 +23,7 @@ type Finding = {id: string; title: string; category: string; severity: string; a
 type Proposal = {id: string; finding_id: string; action_type: string; action_summary: string; impact_summary: string; rollback_plan: string; requested_by: string; approved_by: string|null; decision_note?: string|null; status: string; execution_supported: boolean; created_at: string};
 type Readiness = {classification: string; frameworks: string[]; evidence: Record<string,number>; verified_control_count: number; limitations: string};
 type AgentSpan = {trace_id:string; span_id:string; parent_span_id:string|null; agent_ref:string; phase:string; outcome:string; elapsed_us:number; occurred_at:string; received_at:string};
+type CollectorList = {uploads: "mtls_required" | "isolated_development"; collectors: {id: string; name: string; status: "active" | "expired" | "revoked"; created_at: string; expires_at: string; systems: number; last_report: string | null}[]};
 type Policy = {version: number; block_injection: boolean; redact_pii: boolean; description: string};
 type AuditEntry = {action: string; target_ref: string; actor_ref: string; occurred_at: string};
 type Query = Record<string, string | string[] | undefined>;
@@ -84,10 +87,11 @@ export default async function SectionPage({params, searchParams}: {params: Promi
     "vulnerabilities": "A report is not proof that a system was exploited.",
     "security-upgrades": "A different owner approves or rejects each plan; nothing runs automatically.",
     "compliance-reports": "This is not a compliance assessment or certification.",
+    "integrations": "Connect the systems that report to Onesa Security.",
   };
   return <Shell {...shell}><SectionHeader kicker={found.live ? found.group : `${found.group} · Planned`} icon={found.slug} title={found.title} description={descriptions[section] || "This module is planned. It stays switched off until it can show results backed by real evidence."}/>
     {!found.live && <div className="panel"><EmptyState heading="Not available yet" body="Nothing on this page protects, connects to or reports on your systems. It will open once it has been built and independently tested." action={{href: "/", label: "Go to the overview"}}/></div>}
-    {section === "ai-security" && <AIPage/>}
+    {section === "ai-security" && <AIPage canEdit={hasAdminAccess(role)}/>}
     {section === "ai-agent-traces" && <AgentTracesPage/>}
     {section === "threat-detection" && <ThreatPage/>}
     {section === "security-operations" && <OperationsPage canReview={canReview} me={me} people={people} view={viewOf(query, ["open", "closed", "all"])}/>}
@@ -95,6 +99,7 @@ export default async function SectionPage({params, searchParams}: {params: Promi
     {section === "vulnerabilities" && <FindingsPage canReview={canReview} me={me} people={people} view={viewOf(query, ["to-review", "reviewed", "all"])}/>}
     {section === "security-upgrades" && <UpgradesPage me={me} role={role} people={people}/>}
     {section === "compliance-reports" && <CompliancePage canAudit={canReview} me={me} people={people}/>}
+    {section === "integrations" && <IntegrationsPage/>}
   </Shell>;
 }
 
@@ -110,11 +115,12 @@ function FilterTabs({label, base, current, tabs}: {label: string; base: string; 
     </Link>)}</nav>;
 }
 
-async function AIPage() {
+async function AIPage({canEdit}: {canEdit: boolean}) {
   const response = await securityApi<Policy>("/v1/ai/policy");
   return <>
     <GuardrailTester/>
-    <div className="panel-grid"><div className="panel"><div className="panel-heading"><div><h2>Your guardrail policy</h2><p>Settings for your organization.</p></div></div>{response.ok ? <div className="info-list"><div><strong>Policy version</strong><span>{response.data.version || "Default"}</span></div><div><strong>Block prompt-injection patterns</strong><span>{response.data.block_injection ? "On" : "Off"}</span></div><div><strong>Mask email addresses</strong><span>{response.data.redact_pii ? "On" : "Off"}</span></div><div><strong>Agent tool requests</strong><span>Always blocked for now</span></div></div> : <ApiWarning failure={response} returnTo="/ai-security"/>}</div>
+    <div className="panel-grid"><div className="panel"><div className="panel-heading"><div><h2>Your guardrail policy</h2><p>Settings for your organization.</p></div></div>{response.ok ? <><div className="info-list"><div><strong>Policy version</strong><span>{response.data.version || "Default"}</span></div><div><strong>Block prompt-injection patterns</strong><span>{response.data.block_injection ? "On" : "Off"}</span></div><div><strong>Mask email addresses</strong><span>{response.data.redact_pii ? "On" : "Off"}</span></div><div><strong>Agent tool requests</strong><span>Always blocked for now</span></div></div>
+      {canEdit ? <PolicyEditor version={response.data.version} current={{block_injection: response.data.block_injection, redact_pii: response.data.redact_pii}}/> : <p className="info-text">Only administrators and owners can change this policy.</p>}</> : <ApiWarning failure={response} returnTo="/ai-security"/>}</div>
     <div className="panel"><div className="panel-heading"><div><h2>What the check covers</h2><p>Know its limits before relying on it.</p></div></div><div className="info-list"><div><strong>Checks</strong><span>Known prompt-injection phrases, secret keys and private keys, email addresses</span></div><div><strong>Not covered yet</strong><span>Indirect injection in documents, images, and retrieval sources</span></div><div><strong>Model gateway</strong><span>Only with an approved AI provider configured</span></div><div><strong>Guarantee</strong><span>None: a pass is not proof the text is safe</span></div></div></div></div>
   </>;
 }
@@ -144,6 +150,32 @@ async function OperationsPage({canReview, me, view, people}: {canReview: boolean
       {a.disposition && <p className="disposition"><strong>Outcome:</strong> {a.disposition}</p>}</div>{canReview && <AlertAction id={a.id} status={a.status} assignedTo={a.assigned_to} me={me}/>}</article>)}</div>
     : view === "open" && response.data.length ? <EmptyState heading="No alerts need action" body="Every alert has been closed. New alerts appear here as detection rules raise them." action={{href: "/security-operations?view=closed", label: "See closed alerts"}}/>
     : <EmptyState heading="No alerts" body="Alerts appear here when detection rules match events your collectors report. No alerts is not proof that nothing is wrong."/>}</section></>;
+}
+
+const collectorStatus: Record<string, string> = {active: "Active", expired: "Expired", revoked: "Revoked"};
+
+async function IntegrationsPage() {
+  const response = await securityApi<CollectorList>("/v1/collectors");
+  if (!response.ok) return <ApiWarning failure={response} returnTo="/integrations"/>;
+  const {collectors, uploads} = response.data;
+  const active = collectors.filter(c => c.status === "active").length;
+  return <>
+    <section className="panel" aria-labelledby="add-collector-heading">
+      <div className="panel-heading"><div><h2 id="add-collector-heading">Add a collector</h2><p>Each system that reports in uses its own credential. It is valid for 7 days, and you can revoke it at any time.</p></div></div>
+      {uploads === "mtls_required"
+        ? <p className="notice" role="note">Uploads also need a verified certificate (mTLS) connection. Until Onesa opens that connection for your organization, collectors you add here cannot send data yet.</p>
+        : <p className="notice info" role="note">Isolated development setup: collectors can send data without a certificate connection.</p>}
+      <CollectorEnroll/>
+    </section>
+    <section className="panel" aria-labelledby="collectors-heading">
+      <div className="panel-heading"><div><h2 id="collectors-heading">Collectors</h2><p>Newest first. Credentials are never shown again after they are created.</p></div><span className="label-pill">{active} active</span></div>
+      {collectors.length ? <ul className="collector-list">{collectors.map(c => <li key={c.id} className="collector-item">
+        <div className="collector-main"><strong>{c.name}</strong><span className={`status-tag ${c.status}`}>{collectorStatus[c.status]}</span></div>
+        <div className="collector-facts"><span>{plural(c.systems, "system")} reported</span><span>Last report: {c.last_report ? formatWhen(c.last_report) : "none yet"}</span><span>{c.status === "revoked" ? "Revoked" : c.status === "expired" ? `Expired ${formatUtc(c.expires_at)}` : `Expires ${formatUtc(c.expires_at)}`}</span></div>
+        {c.status === "active" && <CollectorRevoke id={c.id} name={c.name}/>}
+      </li>)}</ul> : <EmptyState heading="No collectors yet" body="Add a collector above for each system you want Onesa Security to watch."/>}
+    </section>
+  </>;
 }
 
 async function AssetsPage() {

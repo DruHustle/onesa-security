@@ -23,6 +23,7 @@ async function handleRequest(req: NextRequest, context: RouteContext) {
     }
     if (method === "POST" && (relative === "ai/inspect" || relative === "ai/agent-traces")) { /* allowed */ }
     else if (method === "PATCH" && new RegExp(`^alerts/${uuid}$`).test(relative)) { /* allowed */ }
+    else if (method === "PUT" && relative === "ai/policy") { /* allowed: admins and owners, checked by the API with fresh MFA */ }
     else if (method === "POST" && relative === "remediation-proposals") { /* allowed */ }
     else if (method === "POST" && relative === "collectors") { /* allowed: admins and owners, checked by the API with fresh MFA */ }
     else if (method === "POST" && new RegExp(`^collectors/${uuid}/revoke$`).test(relative)) { /* allowed: admins and owners, checked by the API with fresh MFA */ }
@@ -48,3 +49,4 @@ async function handleRequest(req: NextRequest, context: RouteContext) {
 export async function GET(req: NextRequest, ctx: RouteContext) { return handleRequest(req, ctx); }
 export async function POST(req: NextRequest, ctx: RouteContext) { return handleRequest(req, ctx); }
 export async function PATCH(req: NextRequest, ctx: RouteContext) { return handleRequest(req, ctx); }
+export async function PUT(req: NextRequest, ctx: RouteContext) { return handleRequest(req, ctx); }

@@ -5,12 +5,13 @@ import {auth0, identityConfigured} from "../../lib/auth0";
 import {auditActionLabel, eventTypeLabel, formatUtc, formatWhen, parseUtc, plural, severityRank} from "../../lib/format";
 import {safeReturnPath} from "../../lib/sign-in";
 import {securityApi} from "../../lib/server-api";
-import {canOpenSection, hasAnalystAccess, featureSignInPath, sectionAudience, sections} from "../../lib/nav";
+import {canOpenSection, hasAdminAccess, hasAnalystAccess, featureSignInPath, sectionAudience, sections} from "../../lib/nav";
 import {Shell, SectionHeader, EmptyState, Warning, RoleNote, WorkspaceAccess, roleLabel} from "../../components/Shell";
 import {renewEndedSession} from "../../lib/session-renewal";
 import {ApiWarning} from "../../components/ApiWarning";
 import {AgentTraceLive} from "../../components/AgentTraceLive";
 import {GuardrailTester} from "../../components/GuardrailTester";
+import {PolicyEditor} from "../../components/PolicyEditor";
 import {AlertAction} from "../../components/AlertAction";
 import {FindingAction, ProposalCreator, ProposalDecision} from "../../components/ReviewActions";
 import {CollectorEnroll, CollectorRevoke} from "../../components/CollectorAdmin";
@@ -85,7 +86,7 @@ export default async function SectionPage({params, searchParams}: {params: Promi
   };
   return <Shell {...shell}><SectionHeader kicker={found.live ? found.group : `${found.group} · Planned`} icon={found.slug} title={found.title} description={descriptions[section] || "This module is planned. It stays switched off until it can show results backed by real evidence."}/>
     {!found.live && <div className="panel"><EmptyState heading="Not available yet" body="Nothing on this page protects, connects to or reports on your systems. It will open once it has been built and independently tested." action={{href: "/", label: "Go to the overview"}}/></div>}
-    {section === "ai-security" && <AIPage/>}
+    {section === "ai-security" && <AIPage canEdit={hasAdminAccess(role)}/>}
     {section === "ai-agent-traces" && <AgentTracesPage/>}
     {section === "threat-detection" && <ThreatPage/>}
     {section === "security-operations" && <OperationsPage canReview={canReview} me={me} view={viewOf(query, ["open", "closed", "all"])}/>}
@@ -109,11 +110,12 @@ function FilterTabs({label, base, current, tabs}: {label: string; base: string; 
     </Link>)}</nav>;
 }
 
-async function AIPage() {
+async function AIPage({canEdit}: {canEdit: boolean}) {
   const response = await securityApi<Policy>("/v1/ai/policy");
   return <>
     <GuardrailTester/>
-    <div className="panel-grid"><div className="panel"><div className="panel-heading"><div><h2>Your guardrail policy</h2><p>Settings for your organization.</p></div></div>{response.ok ? <div className="info-list"><div><strong>Policy version</strong><span>{response.data.version || "Default"}</span></div><div><strong>Block prompt-injection patterns</strong><span>{response.data.block_injection ? "On" : "Off"}</span></div><div><strong>Mask email addresses</strong><span>{response.data.redact_pii ? "On" : "Off"}</span></div><div><strong>Agent tool requests</strong><span>Always blocked for now</span></div></div> : <ApiWarning failure={response} returnTo="/ai-security"/>}</div>
+    <div className="panel-grid"><div className="panel"><div className="panel-heading"><div><h2>Your guardrail policy</h2><p>Settings for your organization.</p></div></div>{response.ok ? <><div className="info-list"><div><strong>Policy version</strong><span>{response.data.version || "Default"}</span></div><div><strong>Block prompt-injection patterns</strong><span>{response.data.block_injection ? "On" : "Off"}</span></div><div><strong>Mask email addresses</strong><span>{response.data.redact_pii ? "On" : "Off"}</span></div><div><strong>Agent tool requests</strong><span>Always blocked for now</span></div></div>
+      {canEdit ? <PolicyEditor version={response.data.version} current={{block_injection: response.data.block_injection, redact_pii: response.data.redact_pii}}/> : <p className="info-text">Only administrators and owners can change this policy.</p>}</> : <ApiWarning failure={response} returnTo="/ai-security"/>}</div>
     <div className="panel"><div className="panel-heading"><div><h2>What the check covers</h2><p>Know its limits before relying on it.</p></div></div><div className="info-list"><div><strong>Checks</strong><span>Known prompt-injection phrases, secret keys and private keys, email addresses</span></div><div><strong>Not covered yet</strong><span>Indirect injection in documents, images, and retrieval sources</span></div><div><strong>Model gateway</strong><span>Only with an approved AI provider configured</span></div><div><strong>Guarantee</strong><span>None: a pass is not proof the text is safe</span></div></div></div></div>
   </>;
 }

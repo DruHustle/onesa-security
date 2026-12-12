@@ -36,6 +36,7 @@ jobs:
       - name: Execute authorization, detection, guardrail and real PostgreSQL RLS tests
         working-directory: services/api
         env:
+          ONESA_RLS_TEST_ADMIN_URL: postgresql://postgres:ci-local-pg-owner@127.0.0.1:5432/onesa_security_test  # pragma: allowlist secret
           ONESA_RLS_TEST_APP_URL: postgresql+psycopg://onesa_api:ci-local-rls-user@127.0.0.1:5432/onesa_security_test  # pragma: allowlist secret
         run: python -m pytest -q
       - name: Check syntax

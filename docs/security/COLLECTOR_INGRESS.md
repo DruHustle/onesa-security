@@ -135,6 +135,6 @@ This was a restricted engineering check on the production stack: API `20d36ee` (
 
 **Test data left behind:**
 - **Kept:** the qualification alert, its events and the test host's asset.
-- **Remove:** a probe asset labelled `probe`, created by a manual curl during the run.
+- **Removed:** a probe asset labelled `probe`, created by a manual curl during the run. Nothing referenced it, and a copy of the row is kept with the host backups.
 - **Credential:** the collector expires after 1 day.
 - **Certificates:** the extra test certificates were revoked.

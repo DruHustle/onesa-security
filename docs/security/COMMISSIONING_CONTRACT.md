@@ -1,6 +1,8 @@
 # Onesa Security — exact configuration and commissioning contract
 
-Status: **protected web host configured; production user/security workflows NOT qualified** (2026-11-18).
+Status (2026-12-12):
+- **Restricted engineering deployment**: the protected web host, the Oracle API and the owner's Onesa UG workspace are commissioned, and a signed owner session works end to end.
+- **Customer GO is NOT given.** An off-site backup and the acceptance items below are still open; see `RELEASE_DECISION.md`.
 
 ## Existing verified settings
 
@@ -32,9 +34,21 @@ The Auth0 tenant runs on the Free plan, and all 10 application slots and all 10 
 
 **Exit:** move to a dedicated Security client and audience when a slot frees up or the plan changes. A separate approved staging client and callback for preview are still required before preview sign-in is enabled.
 
-**API, database and collectors:** deploy the reviewed FastAPI image on the existing Onesa Oracle backend through a tested private service account. Apply migrations 001 → 002 → 003 with a **different migration owner** from the runtime `NOBYPASSRLS` database role. Validate backup/restore and the restricted API container `/readyz` using the real database. Implement a trusted TLS/mTLS ingress for collector traffic; client-supplied TLS headers cannot constitute certificate validation. Only after the service is independently healthy should the exact `security-api.onesa.eu` route and DNS record be configured.
+**API, database and collectors (commissioned 2026-12-12, see `deploy/README.md`):**
+- **Stack:** API `d5c733b` with PostgreSQL 17 runs on the Oracle host as Compose project `onesa-security-production`, on loopback port 18088.
+- **Roles:** migrations 001–003 were applied by the migration owner. The runtime role `onesa_api` is neither superuser nor BYPASSRLS, and FORCE RLS is on all 11 tables.
+- **Ingress:** `security-api.onesa.eu` goes through the existing Cloudflare tunnel.
+- **Collectors:** mTLS ingress through `security-collector.onesa.eu`, qualified live on 2026-12-12. A real Linux test host's failed SSH sign-ins raised an alert, and bad certificates were refused. See `COLLECTOR_INGRESS.md`.
+- **Backups:** nightly dumps are kept 14 days, and a restore was checked. They are not off-site.
 
-**First tenant:** bootstrap the approved stable Onesa UG tenant UUID and actual verified Auth0 subject using `app.bootstrap` on the commissioned database. The Onesa Identity `security` grant is distinct from tenant membership; both must be verified for the intended user and operator roles. Add `ONESA_ORGANIZATION_ID` and `ONESA_API_ORIGIN` to the Vercel project **only after** that deployment and grants exist.
+The original requirement follows. Deploy the reviewed FastAPI image on the existing Onesa Oracle backend through a tested private service account. Apply migrations 001 → 002 → 003 with a **different migration owner** from the runtime `NOBYPASSRLS` database role. Validate backup/restore and the restricted API container `/readyz` using the real database. Implement a trusted TLS/mTLS ingress for collector traffic; client-supplied TLS headers cannot constitute certificate validation. Only after the service is independently healthy should the exact `security-api.onesa.eu` route and DNS record be configured.
+
+**First tenant (done 2026-12-12):**
+- **Organization:** Onesa UG, `fd7733fe-0057-45dc-aaa2-5eb812c2080f`. Onesa Identity has no organization model, so Security minted the UUID.
+- **Owner:** `auth0|6afe5a449f2494c944291de2`, the owner's yahoo.com account, which also holds the Identity `security` administrator grant.
+- **Vercel:** Production now has `ONESA_API_ORIGIN` and `ONESA_ORGANIZATION_ID`.
+
+The original requirement follows. Bootstrap the approved stable Onesa UG tenant UUID and actual verified Auth0 subject using `app.bootstrap` on the commissioned database. The Onesa Identity `security` grant is distinct from tenant membership; both must be verified for the intended user and operator roles. Add `ONESA_ORGANIZATION_ID` and `ONESA_API_ORIGIN` to the Vercel project **only after** that deployment and grants exist.
 
 The Security API requires the signed Onesa product assertion and checks current tenant membership on every request. Verify that the production client supplies a signed Onesa MFA timestamp for analysts, tenant administrators and owners. Collector administration, guardrail policy changes and remediation approval require a completed factor within five minutes. Exercise missing and expired factors alongside a successful reauthentication before activating the client.
 

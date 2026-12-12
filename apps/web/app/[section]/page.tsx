@@ -6,8 +6,10 @@ import {auditActionLabel, eventTypeLabel, formatUtc, formatWhen, parseUtc, plura
 import {safeReturnPath} from "../../lib/sign-in";
 import {securityApi} from "../../lib/server-api";
 import {canOpenSection, hasAdminAccess, hasAnalystAccess, featureSignInPath, sectionAudience, sections} from "../../lib/nav";
-import {Shell, SectionHeader, EmptyState, Warning, RoleNote, WorkspaceAccess, roleLabel} from "../../components/Shell";
+import {Shell, SectionHeader, EmptyState, Warning, RoleNote, WorkspaceAccess, roleLabel, type Attention} from "../../components/Shell";
 import {renewEndedSession} from "../../lib/session-renewal";
+import {matches, searchQuery} from "../../lib/search";
+import {SearchForm} from "../../components/SearchForm";
 import {ApiWarning} from "../../components/ApiWarning";
 import {AgentTraceLive} from "../../components/AgentTraceLive";
 import {GuardrailTester} from "../../components/GuardrailTester";
@@ -28,9 +30,12 @@ type Policy = {version: number; block_injection: boolean; redact_pii: boolean; d
 type AuditEntry = {action: string; target_ref: string; actor_ref: string; occurred_at: string};
 type Query = Record<string, string | string[] | undefined>;
 
-function person(subject: string | null | undefined, me: string) {
+type People = Record<string, string>;
+
+function person(subject: string | null | undefined, me: string, people: People) {
   if (!subject) return "unknown";
-  return subject === me ? "you" : subject;
+  if (subject === me) return "you";
+  return people[subject] ?? subject;
 }
 
 const findingOutcomes: Record<string, string> = {
@@ -58,14 +63,14 @@ export default async function SectionPage({params, searchParams}: {params: Promi
   const session = await auth0.getSession();
   if (!session) redirect(featureSignInPath(found.slug));
   const here = safeReturnPath("/" + found.slug);
-  const access = await securityApi<{role: string; organization_name?: string | null}>("/v1/overview");
+  const access = await securityApi<{role: string; organization_name?: string | null; attention?: Attention}>("/v1/overview");
   if (!access.ok) {
     await renewEndedSession(access, here);
     return <WorkspaceAccess title={access.title} message={access.error} requirement={access.requirement} requestAccess={access.requestAccess} returnTo={here} retry={access.status >= 500}/>;
   }
   const role = access.data.role;
   const me = session.user.sub || "";
-  const shell = {active: section, name: session.user.name, role, organization: access.data.organization_name};
+  const shell = {active: section, name: session.user.name, role, organization: access.data.organization_name, attention: access.data.attention};
   if (!canOpenSection(found, role)) {
     // Keep the workspace around a refusal so the member can carry on elsewhere.
     return <Shell {...shell}><SectionHeader kicker={found.group} icon={found.slug} title={found.title} description="This section is not part of your role."/>
@@ -73,6 +78,9 @@ export default async function SectionPage({params, searchParams}: {params: Promi
     </Shell>;
   }
   const canReview = hasAnalystAccess(role);
+  const q = searchQuery(query.q);
+  const named = await securityApi<{people: People}>("/v1/people");
+  const people: People = named.ok ? named.data.people : {};
   const descriptions: Record<string,string> = {
     "ai-security": "Test prompts before a model sees them.",
     "ai-agent-traces": "Prompts and tool arguments are never collected.",
@@ -89,13 +97,22 @@ export default async function SectionPage({params, searchParams}: {params: Promi
     {section === "ai-security" && <AIPage canEdit={hasAdminAccess(role)}/>}
     {section === "ai-agent-traces" && <AgentTracesPage/>}
     {section === "threat-detection" && <ThreatPage/>}
-    {section === "security-operations" && <OperationsPage canReview={canReview} me={me} view={viewOf(query, ["open", "closed", "all"])}/>}
-    {section === "assets-endpoints" && <AssetsPage/>}
-    {section === "vulnerabilities" && <FindingsPage canReview={canReview} me={me} view={viewOf(query, ["to-review", "reviewed", "all"])}/>}
-    {section === "security-upgrades" && <UpgradesPage me={me} role={role}/>}
-    {section === "compliance-reports" && <CompliancePage canAudit={canReview} me={me}/>}
+    {section === "security-operations" && <OperationsPage canReview={canReview} me={me} people={people} q={q} view={viewOf(query, ["open", "closed", "all"])}/>}
+    {section === "assets-endpoints" && <AssetsPage q={q}/>}
+    {section === "vulnerabilities" && <FindingsPage canReview={canReview} me={me} people={people} q={q} view={viewOf(query, ["to-review", "reviewed", "all"])}/>}
+    {section === "security-upgrades" && <UpgradesPage me={me} role={role} people={people}/>}
+    {section === "compliance-reports" && <CompliancePage canAudit={canReview} me={me} people={people}/>}
     {section === "integrations" && <IntegrationsPage/>}
   </Shell>;
+}
+
+function ExportLink({kind, label}: {kind: string; label: string}) {
+  // A plain download link: the route signs the request with the member's own session.
+  return <a className="inline-action export-link" href={`/api/export/${kind}`} download>{label}</a>;
+}
+
+function NoMatches({q, base}: {q: string; base: string}) {
+  return <EmptyState heading="No matches" body={`Nothing in the latest 100 matches “${q}”. Check the spelling or try fewer words.`} action={{href: base, label: "Clear the search"}}/>;
 }
 
 function viewOf(query: Query, allowed: string[]) {
@@ -103,9 +120,13 @@ function viewOf(query: Query, allowed: string[]) {
   return allowed.includes(value) ? value : allowed[0];
 }
 
-function FilterTabs({label, base, current, tabs}: {label: string; base: string; current: string; tabs: {view: string; label: string; count: number}[]}) {
+function FilterTabs({label, base, current, tabs, q = ""}: {label: string; base: string; current: string; tabs: {view: string; label: string; count: number}[]; q?: string}) {
+  const href = (view?: string) => {
+    const params = new URLSearchParams({...(view ? {view} : {}), ...(q ? {q} : {})}).toString();
+    return params ? `${base}?${params}` : base;
+  };
   return <nav className="filter-tabs" aria-label={label}>{tabs.map((tab, i) =>
-    <Link key={tab.view} href={i === 0 ? base : `${base}?view=${tab.view}`} aria-current={current === tab.view ? "page" : undefined}>
+    <Link key={tab.view} href={href(i === 0 ? undefined : tab.view)} aria-current={current === tab.view ? "page" : undefined}>
       {tab.label} <span className="tab-count">{tab.count.toLocaleString("en")}</span>
     </Link>)}</nav>;
 }
@@ -128,19 +149,21 @@ async function ThreatPage() {
     {events.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Security events"><table><thead><tr><th scope="col">Event</th><th scope="col">Subject</th><th scope="col">Happened</th><th scope="col">Event ID</th></tr></thead><tbody>{events.map(e=><tr key={e.id}><td><strong>{eventTypeLabel(e.event_type)}</strong><small className="table-sub mono">{e.event_type}</small></td><td>{e.subject_ref}</td><td>{formatWhen(e.occurred_at)}</td><td className="mono">{e.id.slice(0,8)}</td></tr>)}</tbody></table></div> : <EmptyState heading="No events yet" body="Events appear here once an enrolled collector reports them. An empty stream does not mean your systems are safe."/>}</section>;
 }
 
-async function OperationsPage({canReview, me, view}: {canReview: boolean; me: string; view: string}) {
+async function OperationsPage({canReview, me, view, people, q}: {canReview: boolean; me: string; view: string; people: People; q: string}) {
   const [response, events] = await Promise.all([securityApi<Alert[]>("/v1/alerts"), securityApi<Event[]>("/v1/events")]);
   if (!response.ok) return <ApiWarning failure={response} returnTo="/security-operations"/>;
   const known = new Map((events.ok ? events.data : []).map(e => [e.id, e]));
-  const active = response.data.filter(a => a.status !== "closed");
-  const closed = response.data.filter(a => a.status === "closed");
-  const shown = [...(view === "closed" ? closed : view === "all" ? response.data : active)].sort((a, b) =>
+  const found = response.data.filter(a => matches(q, [a.title, a.subject_ref, a.rule_id, a.severity, alertStatuses[a.status] ?? a.status, a.disposition, a.explanation]));
+  const active = found.filter(a => a.status !== "closed");
+  const closed = found.filter(a => a.status === "closed");
+  const shown = [...(view === "closed" ? closed : view === "all" ? found : active)].sort((a, b) =>
     Number(a.status === "closed") - Number(b.status === "closed") || severityRank(a.severity) - severityRank(b.severity)
     || parseUtc(b.created_at).valueOf() - parseUtc(a.created_at).valueOf());
   return <>{!canReview && <RoleNote>You have view-only access. Analysts, administrators and owners investigate and close alerts.</RoleNote>}
-    <section className="panel"><div className="panel-heading"><div><h2>Alerts</h2><p>Most severe first. Each alert links to the events that raised it.</p></div></div>
-    <FilterTabs label="Filter alerts" base="/security-operations" current={view} tabs={[{view: "open", label: "Needs action", count: active.length}, {view: "closed", label: "Closed", count: closed.length}, {view: "all", label: "All", count: response.data.length}]}/>
-    {shown.length ? <div className="case-list">{shown.map(a=><article className="case" key={a.id} aria-labelledby={`alert-${a.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${a.severity}`}>{a.severity.toUpperCase()}</span><span className="status-tag">{alertStatuses[a.status] ?? a.status}</span><span className="type-label">{a.rule_id}</span></div><h3 id={`alert-${a.id}`}>{a.title}</h3><p>{a.explanation}</p><div className="case-meta"><span>Subject: {a.subject_ref}</span><span>Raised {formatWhen(a.created_at)}</span>{a.assigned_to && <span>Investigator: {person(a.assigned_to, me)}</span>}</div>
+    <section className="panel"><div className="panel-heading"><div><h2>Alerts</h2><p>Most severe first. Each alert links to the events that raised it.</p></div>{response.data.length > 0 && <ExportLink kind="alerts" label="Download CSV"/>}</div>
+    {response.data.length > 0 && <SearchForm action="/security-operations" label="Search alerts" q={q} view={view === "open" ? undefined : view} placeholder="Title, system, rule or outcome"/>}
+    <FilterTabs label="Filter alerts" base="/security-operations" current={view} q={q} tabs={[{view: "open", label: "Needs action", count: active.length}, {view: "closed", label: "Closed", count: closed.length}, {view: "all", label: "All", count: found.length}]}/>
+    {q && !shown.length ? <NoMatches q={q} base={view === "open" ? "/security-operations" : `/security-operations?view=${view}`}/> : shown.length ? <div className="case-list">{shown.map(a=><article className="case" key={a.id} aria-labelledby={`alert-${a.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${a.severity}`}>{a.severity.toUpperCase()}</span><span className="status-tag">{alertStatuses[a.status] ?? a.status}</span><span className="type-label">{a.rule_id}</span></div><h3 id={`alert-${a.id}`}>{a.title}</h3><p>{a.explanation}</p><div className="case-meta"><span>Subject: {a.subject_ref}</span><span>Raised {formatWhen(a.created_at)}</span>{a.assigned_to && <span>Investigator: {person(a.assigned_to, me, people)}</span>}</div>
       <details className="evidence"><summary>Show {plural(a.event_ids.length, "evidence event")}</summary><ul>{a.event_ids.map(id => { const e = known.get(id); return <li key={id}>{e ? <><strong>{eventTypeLabel(e.event_type)}</strong> · {e.subject_ref} · {formatUtc(e.occurred_at)}</> : <>Older event, not in the latest 100</>} <span className="mono">{id.slice(0, 8)}</span></li>; })}</ul><Link href="/threat-detection">Open the event stream</Link></details>
       {a.disposition && <p className="disposition"><strong>Outcome:</strong> {a.disposition}</p>}</div>{canReview && <AlertAction id={a.id} status={a.status} assignedTo={a.assigned_to} me={me}/>}</article>)}</div>
     : view === "open" && response.data.length ? <EmptyState heading="No alerts need action" body="Every alert has been closed. New alerts appear here as detection rules raise them." action={{href: "/security-operations?view=closed", label: "See closed alerts"}}/>
@@ -173,30 +196,34 @@ async function IntegrationsPage() {
   </>;
 }
 
-async function AssetsPage() {
+async function AssetsPage({q}: {q: string}) {
   const response = await securityApi<Asset[]>("/v1/assets");
   if (!response.ok) return <ApiWarning failure={response} returnTo="/assets-endpoints"/>;
-  return <section className="panel"><div className="panel-heading"><div><h2>Reported systems</h2><p>The latest 100, most recently reported first.</p></div><span className="label-pill">{plural(response.data.length, "system")}</span></div>
-    {response.data.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Reported systems"><table><thead><tr><th scope="col">System</th><th scope="col">Type</th><th scope="col">Operating system</th><th scope="col">Last reported</th></tr></thead><tbody>{response.data.map(a=><tr key={a.id}><td><strong>{a.label}</strong><small className="table-sub">{a.external_ref}</small></td><td>{a.category.charAt(0).toUpperCase() + a.category.slice(1)}</td><td>{a.os_family ? a.os_family.charAt(0).toUpperCase() + a.os_family.slice(1) : "Unknown"}</td><td>{formatWhen(a.last_seen)}</td></tr>)}</tbody></table></div> : <EmptyState heading="No systems reported yet" body="A system appears here once an administrator enrolls a collector on it and the collector reports in. The Linux collector is a developer preview."/>}</section>;
+  const shown = response.data.filter(a => matches(q, [a.label, a.external_ref, a.category, a.os_family]));
+  return <section className="panel"><div className="panel-heading"><div><h2>Reported systems</h2><p>The latest 100, most recently reported first.</p></div><span className="label-pill">{q ? `${shown.length.toLocaleString("en")} of ${plural(response.data.length, "system")}` : plural(response.data.length, "system")}</span></div>
+    {response.data.length > 0 && <SearchForm action="/assets-endpoints" label="Search systems" q={q} placeholder="Name, ID, type or operating system"/>}
+    {q && !shown.length ? <NoMatches q={q} base="/assets-endpoints"/> : shown.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Reported systems"><table><thead><tr><th scope="col">System</th><th scope="col">Type</th><th scope="col">Operating system</th><th scope="col">Last reported</th></tr></thead><tbody>{shown.map(a=><tr key={a.id}><td><strong>{a.label}</strong><small className="table-sub">{a.external_ref}</small></td><td>{a.category.charAt(0).toUpperCase() + a.category.slice(1)}</td><td>{a.os_family ? a.os_family.charAt(0).toUpperCase() + a.os_family.slice(1) : "Unknown"}</td><td>{formatWhen(a.last_seen)}</td></tr>)}</tbody></table></div> : <EmptyState heading="No systems reported yet" body="A system appears here once an administrator enrolls a collector on it and the collector reports in. The Linux collector is a developer preview."/>}</section>;
 }
 
-async function FindingsPage({canReview, me, view}: {canReview: boolean; me: string; view: string}) {
+async function FindingsPage({canReview, me, view, people, q}: {canReview: boolean; me: string; view: string; people: People; q: string}) {
   const response = await securityApi<Finding[]>("/v1/findings");
   if (!response.ok) return <ApiWarning failure={response} returnTo="/vulnerabilities"/>;
-  const toReview = response.data.filter(f => f.status === "reported");
-  const reviewed = response.data.filter(f => f.status !== "reported");
-  const shown = [...(view === "reviewed" ? reviewed : view === "all" ? response.data : toReview)].sort((a, b) =>
+  const found = response.data.filter(f => matches(q, [f.title, f.asset_ref, f.cve_id, f.category, f.severity, f.source, f.evidence_ref]));
+  const toReview = found.filter(f => f.status === "reported");
+  const reviewed = found.filter(f => f.status !== "reported");
+  const shown = [...(view === "reviewed" ? reviewed : view === "all" ? found : toReview)].sort((a, b) =>
     Number(a.status !== "reported") - Number(b.status !== "reported") || severityRank(a.severity) - severityRank(b.severity)
     || parseUtc(b.last_seen).valueOf() - parseUtc(a.last_seen).valueOf());
   return <>{!canReview && <RoleNote>You have view-only access. Analysts, administrators and owners record review outcomes.</RoleNote>}
-    <section className="panel"><div className="panel-heading"><div><h2>Weaknesses</h2><p>Most severe first. A report is not proof of exploitation or that a CVE applies.</p></div></div>
-    <FilterTabs label="Filter weaknesses" base="/vulnerabilities" current={view} tabs={[{view: "to-review", label: "To review", count: toReview.length}, {view: "reviewed", label: "Reviewed", count: reviewed.length}, {view: "all", label: "All", count: response.data.length}]}/>
-    {shown.length ? <div className="case-list">{shown.map(f=><article className="case" key={f.id} aria-labelledby={`finding-${f.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${f.severity}`}>{f.severity.toUpperCase()}</span><span className="status-tag">{findingOutcomes[f.status] ?? f.status}</span><span className="type-label">{f.category}</span></div><h3 id={`finding-${f.id}`}>{f.title}</h3><div className="case-meta"><span>System: {f.asset_ref}</span><span>{f.cve_id || "No CVE reported"}</span><span>Evidence: {f.evidence_ref}</span><span>Last reported {formatWhen(f.last_seen)}</span></div>{f.verified_by && <p className="disposition">Reviewed by {person(f.verified_by, me)}</p>}</div>{canReview && <FindingAction id={f.id} title={f.title} reviewed={f.status !== "reported"}/>}</article>)}</div>
+    <section className="panel"><div className="panel-heading"><div><h2>Weaknesses</h2><p>Most severe first. A report is not proof of exploitation or that a CVE applies.</p></div>{response.data.length > 0 && <ExportLink kind="findings" label="Download CSV"/>}</div>
+    {response.data.length > 0 && <SearchForm action="/vulnerabilities" label="Search weaknesses" q={q} view={view === "to-review" ? undefined : view} placeholder="Title, system or CVE"/>}
+    <FilterTabs label="Filter weaknesses" base="/vulnerabilities" current={view} q={q} tabs={[{view: "to-review", label: "To review", count: toReview.length}, {view: "reviewed", label: "Reviewed", count: reviewed.length}, {view: "all", label: "All", count: found.length}]}/>
+    {q && !shown.length ? <NoMatches q={q} base={view === "to-review" ? "/vulnerabilities" : `/vulnerabilities?view=${view}`}/> : shown.length ? <div className="case-list">{shown.map(f=><article className="case" key={f.id} aria-labelledby={`finding-${f.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${f.severity}`}>{f.severity.toUpperCase()}</span><span className="status-tag">{findingOutcomes[f.status] ?? f.status}</span><span className="type-label">{f.category}</span></div><h3 id={`finding-${f.id}`}>{f.title}</h3><div className="case-meta"><span>System: {f.asset_ref}</span><span>{f.cve_id || "No CVE reported"}</span><span>Evidence: {f.evidence_ref}</span><span>Last reported {formatWhen(f.last_seen)}</span></div>{f.verified_by && <p className="disposition">Reviewed by {person(f.verified_by, me, people)}</p>}</div>{canReview && <FindingAction id={f.id} title={f.title} reviewed={f.status !== "reported"}/>}</article>)}</div>
     : view === "to-review" && response.data.length ? <EmptyState heading="Nothing left to review" body="Every reported weakness has a recorded outcome. A weakness that is reported again comes back here." action={{href: "/vulnerabilities?view=reviewed", label: "See reviewed weaknesses"}}/>
     : <EmptyState heading="No weaknesses reported" body="Weaknesses appear here when enrolled collectors report them. None reported is not proof that your systems have none."/>}</section></>;
 }
 
-async function UpgradesPage({me, role}: {me: string; role: string}) {
+async function UpgradesPage({me, role, people}: {me: string; role: string; people: People}) {
   const [findings, proposals] = await Promise.all([securityApi<Finding[]>("/v1/findings"), securityApi<Proposal[]>("/v1/remediation-proposals")]);
   if (!findings.ok) return <ApiWarning failure={findings} returnTo="/security-upgrades"/>;
   if (!proposals.ok) return <ApiWarning failure={proposals} returnTo="/security-upgrades"/>;
@@ -212,8 +239,8 @@ async function UpgradesPage({me, role}: {me: string; role: string}) {
       <h3 id={`plan-${p.id}`}>{p.action_summary}</h3>
       <p><strong>Fixes:</strong> {titles.get(p.finding_id) ?? "A weakness that is no longer in the latest 100"}</p>
       <p><strong>Impact:</strong> {p.impact_summary}</p><p><strong>Rollback:</strong> {p.rollback_plan}</p>
-      <div className="case-meta"><span>Proposed by {person(p.requested_by, me)}</span><span>{formatWhen(p.created_at)}</span><span>Nothing runs automatically</span></div>
-      {p.status !== "pending" && <p className="disposition">{p.status === "approved" ? "Approved" : "Rejected"} by {person(p.approved_by, me)}{p.decision_note ? ": " + p.decision_note : ""}</p>}</div>
+      <div className="case-meta"><span>Proposed by {person(p.requested_by, me, people)}</span><span>{formatWhen(p.created_at)}</span><span>Nothing runs automatically</span></div>
+      {p.status !== "pending" && <p className="disposition">{p.status === "approved" ? "Approved" : "Rejected"} by {person(p.approved_by, me, people)}{p.decision_note ? ": " + p.decision_note : ""}</p>}</div>
       {isOwner && <ProposalDecision id={p.id} status={p.status} ownRequest={p.requested_by === me}/>}</article>;
   };
   return <>{!canReview ? <RoleNote>You have view-only access. Analysts propose fix plans and organization owners decide them.</RoleNote>
@@ -226,16 +253,16 @@ async function UpgradesPage({me, role}: {me: string; role: string}) {
   </>;
 }
 
-async function CompliancePage({canAudit, me}: {canAudit: boolean; me: string}) {
+async function CompliancePage({canAudit, me, people}: {canAudit: boolean; me: string; people: People}) {
   const [response, audit] = await Promise.all([securityApi<Readiness>("/v1/compliance/readiness"), canAudit ? securityApi<AuditEntry[]>("/v1/audit") : Promise.resolve(null)]);
   if (!response.ok) return <ApiWarning failure={response} returnTo="/compliance-reports"/>;
   return <><Warning>These are counts of recorded evidence, not a compliance assessment or certification. {response.data.limitations}.</Warning><section className="panel"><div className="panel-heading"><div><h2>Recorded evidence</h2><p>Counts only. They do not show that a control works.</p></div></div>
   <div className="info-list">{Object.entries(response.data.evidence).map(([key,value])=><div key={key}><strong>{key.charAt(0).toUpperCase() + key.slice(1).replaceAll("_"," ")}</strong><span>{value.toLocaleString("en")}</span></div>)}<div><strong>Verified controls</strong><span>{response.data.verified_control_count} (no independent audit yet)</span></div></div>
   <h3>Frameworks to assess against later</h3><p>{response.data.frameworks.join(" · ")}</p><p className="info-text">An independent assessment and a documented evidence mapping are needed before any compliance statement.</p></section>
-  <section className="panel"><div className="panel-heading"><div><h2>Audit trail</h2><p>Who did what in this workspace, newest first.</p></div>{audit?.ok && <span className="label-pill">latest {plural(Math.min(audit.data.length, 25), "entry", "entries")}</span>}</div>
+  <section className="panel"><div className="panel-heading"><div><h2>Audit trail</h2><p>Who did what in this workspace, newest first.</p></div>{audit?.ok && audit.data.length > 0 && <ExportLink kind="audit" label="Download CSV"/>}{audit?.ok && <span className="label-pill">latest {plural(Math.min(audit.data.length, 25), "entry", "entries")}</span>}</div>
     {!canAudit ? <p className="info-text">The audit trail is available to analysts, administrators and owners.</p>
       : !audit?.ok ? <ApiWarning failure={audit ?? {ok: false, status: 503, error: "The audit trail could not be loaded."}} returnTo="/compliance-reports"/>
-      : audit.data.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Audit trail"><table><thead><tr><th scope="col">What happened</th><th scope="col">Who</th><th scope="col">When</th><th scope="col">Record</th></tr></thead><tbody>{audit.data.slice(0, 25).map((e, i) => <tr key={i}><td>{auditActionLabel(e.action)}</td><td>{person(e.actor_ref, me)}</td><td>{formatWhen(e.occurred_at)}</td><td className="mono">{e.target_ref.slice(0, 12)}</td></tr>)}</tbody></table></div>
+      : audit.data.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Audit trail"><table><thead><tr><th scope="col">What happened</th><th scope="col">Who</th><th scope="col">When</th><th scope="col">Record</th></tr></thead><tbody>{audit.data.slice(0, 25).map((e, i) => <tr key={i}><td>{auditActionLabel(e.action)}</td><td>{person(e.actor_ref, me, people)}</td><td>{formatWhen(e.occurred_at)}</td><td className="mono">{e.target_ref.slice(0, 12)}</td></tr>)}</tbody></table></div>
       : <p className="info-text">No activity has been recorded yet.</p>}
   </section></>;
 }

@@ -79,7 +79,16 @@ def require_role(principal: Principal, minimum: str):
         raise HTTPException(403, "Recent Onesa MFA is required", headers={"X-Onesa-Auth-Requirement": "mfa"})
 
 
-def authorize_collector(session, token: str, require_mtls: bool, mtls_verified: bool) -> Collector:
+COLLECTOR_CERT_CN_PREFIX = "onesa-security-collector:"
+
+
+def collector_certificate_subject(collector_id: str) -> str:
+    """The only client-certificate subject accepted for this collector (RFC 2253)."""
+    return "CN=" + COLLECTOR_CERT_CN_PREFIX + collector_id
+
+
+def authorize_collector(session, token: str, require_mtls: bool, mtls_verified: bool,
+                        mtls_subject: str | None = None) -> Collector:
     if require_mtls and not mtls_verified:
         raise HTTPException(403, "Collector mutual TLS verification required")
     # Self-identifying high-entropy scoped credential; never use an unauthenticated
@@ -102,4 +111,8 @@ def authorize_collector(session, token: str, require_mtls: bool, mtls_verified: 
                   else exp.astimezone(timezone.utc) if exp else None)
     if expiry_utc is None or expiry_utc <= datetime.now(timezone.utc):
         raise HTTPException(401, "Invalid collector credential")
+    # The CA is shared across the Cloudflare account, so a valid certificate is
+    # not enough: it must have been issued to this collector.
+    if require_mtls and mtls_subject != collector_certificate_subject(collector.id):
+        raise HTTPException(403, "Client certificate was not issued to this collector")
     return collector

@@ -11,6 +11,7 @@ const paths: Record<string, React.ReactNode> = {
   "cloud-app-security": <path d="M7.5 18.5h9.5a4 4 0 0 0 .4-8A5.5 5.5 0 0 0 6.8 9.3 4.6 4.6 0 0 0 7.5 18.5z"/>,
   "security-upgrades": <><path d="m2.5 12.5 4 4 9-9"/><path d="m11 16 .5.5 9-9"/></>,
   "compliance-reports": <><rect x="8" y="3" width="8" height="3.5" rx="1"/><path d="M8 4.8H5.5V21h13V4.8H16"/><path d="m9 13.5 2 2 4-4"/></>,
+  bell: <><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></>,
   integrations: <><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></>,
   administration: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></>,
 };

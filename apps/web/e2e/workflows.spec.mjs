@@ -1,4 +1,5 @@
 // The core jobs, pressing the same buttons a member would, against the real API on fixture data.
+import {readFile} from "node:fs/promises";
 import {expect, test} from "@playwright/test";
 import {announcement, expectAccessible, phone, signIn} from "./helpers.mjs";
 
@@ -17,6 +18,7 @@ test("an analyst sees what needs attention and goes straight to it", async ({pag
   await expect(page.getByRole("heading", {name: "Security overview"})).toBeVisible();
   await expect(page.getByText("3 alerts need action", {exact: true})).toBeVisible();
   await expect(page.getByText("4 weaknesses to review", {exact: true})).toBeVisible();
+  await expect(page.getByRole("link", {name: "7 waiting for you: open the overview"})).toBeVisible();
   await page.getByRole("link", {name: /Systems reporting/}).click();
   await expect(page).toHaveURL(/\/assets-endpoints$/);
   await expect(page.getByText("finance-07").first()).toBeVisible();
@@ -82,6 +84,8 @@ test("a fix plan goes from analyst to owner, and the owner's note survives the m
   await expect(owner).toHaveURL(/\/security-upgrades$/);
   const plan = owner.getByRole("article").filter({hasText: "Require network level authentication for RDP"});
   await expect(plan).toContainText("Fixes: Remote desktop exposed without network level authentication");
+  await expect(plan).toContainText("Proposed by Ana Analyst");
+  await expect(plan).not.toContainText("auth0|");
   const reason = "Checked impact and rollback with the IT lead.";
   await plan.getByLabel("Reason for your decision").fill(reason);
   await plan.getByRole("button", {name: "Approve plan"}).click();
@@ -96,6 +100,33 @@ test("a fix plan goes from analyst to owner, and the owner's note survives the m
   const decided = owner.locator("section").filter({has: owner.getByRole("heading", {name: "Decided plans"})});
   await expect(decided).toContainText(`Approved by you: ${reason}`);
   await ownerContext.close();
+});
+
+test("an analyst searches weaknesses and downloads alerts as a spreadsheet file", async ({page}) => {
+  await signIn(page, "analyst", {returnTo: "/vulnerabilities"});
+  await page.getByLabel("Search weaknesses").fill("openssh");
+  await page.getByLabel("Search weaknesses").press("Enter");
+  await expect(page).toHaveURL(/\/vulnerabilities\?q=openssh$/);
+  await expect(page.getByRole("article").filter({hasText: "OpenSSH allows password authentication"})).toBeVisible();
+  await expect(page.getByRole("article").filter({hasText: "Remote desktop exposed"})).toHaveCount(0);
+  await page.getByRole("link", {name: /^All/}).click();
+  await expect(page).toHaveURL(/view=all&q=openssh$/);
+  await expect(page.getByLabel("Search weaknesses")).toHaveValue("openssh");
+  await expectAccessible(page, "weakness search results");
+  await page.getByLabel("Search weaknesses").fill("no such weakness");
+  await page.getByLabel("Search weaknesses").press("Enter");
+  await expect(page.getByRole("heading", {name: "No matches"})).toBeVisible();
+  await page.getByRole("link", {name: "Clear the search"}).click();
+  await expect(page).toHaveURL(/\/vulnerabilities\?view=all$/);
+
+  await page.goto("/security-operations");
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", {name: "Download CSV"}).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^onesa-security-alerts-\d{4}-\d{2}-\d{2}\.csv$/);
+  const csv = (await readFile(await file.path())).toString("utf8");
+  expect(csv.startsWith("\ufeffRaised (UTC),Severity,Status,Alert,")).toBe(true);
+  expect(csv).toContain("Repeated authentication failures");
 });
 
 test("an AI check explains its decision in plain words", async ({page}) => {

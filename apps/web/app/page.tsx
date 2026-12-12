@@ -3,7 +3,7 @@ import {cookies} from "next/headers";
 import {redirect} from "next/navigation";
 import {auth0, identityConfigured, registrationReviewPath} from "../lib/auth0";
 import {securityApi} from "../lib/server-api";
-import {Shell, SectionHeader, WorkspaceAccess, roleLabel} from "../components/Shell";
+import {Shell, SectionHeader, WorkspaceAccess, roleLabel, type Attention} from "../components/Shell";
 import {SecurityWelcome, signInNoticeText, type SignInNotice} from "../components/SecurityWelcome";
 import {renewEndedSession} from "../lib/session-renewal";
 import {hasAnalystAccess, isWorkspaceRole} from "../lib/nav";
@@ -11,7 +11,7 @@ import {formatUtc, plural} from "../lib/format";
 import {SIGNED_OUT_COOKIE} from "../lib/sign-in";
 import {attentionItems, type AttentionAlert, type AttentionFinding, type AttentionProposal} from "../lib/attention";
 
-interface Summary {organization_id: string; organization_name?: string | null; role: string; assets: number; events: number; alerts: number; collectors: number; findings: number; remediation_proposals: number; real_data: boolean; source: string}
+interface Summary {organization_id: string; organization_name?: string | null; role: string; assets: number; events: number; alerts: number; collectors: number; findings: number; remediation_proposals: number; real_data: boolean; source: string; attention?: Attention}
 
 const notices = new Set<SignInNotice>(["retry", "denied", "unavailable"]);
 
@@ -52,7 +52,7 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
     {name: "Fix plans", value: data.remediation_proposals, text: "Plans only; nothing runs automatically", href: "/security-upgrades"},
     {name: "Collectors", value: data.collectors, text: "Enrolled collection identities"},
   ];
-  return <Shell active="" name={session.user.name} role={data.role} organization={data.organization_name}>
+  return <Shell active="" name={session.user.name} role={data.role} organization={data.organization_name} attention={data.attention}>
     <SectionHeader kicker="Overview" icon="overview" title="Security overview" description={`Where ${organization} needs you today, from what your connected sources report.`}/>
     <div className="header-trailing"><span className="data-chip">As of {formatUtc(new Date().toISOString())}</span><a href="/">Refresh</a><span>Your role: {roleLabel(data.role)}</span></div>
     {firstRun ? <GetStarted canReview={hasAnalystAccess(data.role)}/> : <section className="panel" aria-labelledby="attention-heading">

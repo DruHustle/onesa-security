@@ -13,11 +13,25 @@ from sqlalchemy.orm import Session
 
 from .auth import ROLE_RANK, Principal, authorize_collector, authorize_member, require_role, verify_access_token
 from .config import Settings
-from .database import db_factory
+from .database import db_factory, tenant_context
 from .detection import evaluate_event
+from .ingress import SUBJECT_KEY, VERIFIED_KEY, CollectorIngressAssertion, load_public_key
 from .guardrails import inspect_text, sanitize_model_output, inspect_with_budget
-from .models import Alert, Asset, AuditEntry, Collector, Event, GuardrailPolicy, Finding, Organization, RemediationProposal, AgentTraceSpan, now
+from .models import Alert, Asset, AuditEntry, Collector, Event, GuardrailPolicy, Finding, MemberProfile, Membership, Organization, RemediationProposal, AgentTraceSpan, now
 from .schemas import AlertChange, AssetInput, ChatRequest, CollectorRegistration, EventInput, InspectRequest, PolicyUpdate, FindingInput, FindingResolution, RemediationRequest, RemediationDecision, AgentSpanInput
+
+
+def clean_display_name(encoded: str | None) -> str | None:
+    """Percent-encoded UTF-8 name from the web server: printable, single-spaced, 1-120 characters, no email."""
+    if not encoded or len(encoded) > 1200:
+        return None
+    from urllib.parse import unquote
+    try:
+        name = unquote(encoded, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    name = " ".join("".join(ch for ch in name if ch.isprintable()).split())
+    return name if 1 <= len(name) <= 120 and "@" not in name else None
 
 
 def create_app(settings: Settings | None = None, session_factory=None) -> FastAPI:
@@ -26,6 +40,11 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         _, session_factory = db_factory(cfg.database_url)
     app = FastAPI(title="Onesa Security API", version="0.1.0", docs_url=None, redoc_url=None)
     app.state.settings = cfg
+    app.add_middleware(
+        CollectorIngressAssertion,
+        public_key=load_public_key(cfg.collector_ingress_public_key) if cfg.collector_ingress_public_key else None,
+        host=cfg.collector_ingress_host,
+    )
 
     @app.middleware("http")
     async def private_api_headers(request: Request, call_next):
@@ -46,21 +65,49 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
             finally:
                 db.rollback()
 
+    def remember_display_name(principal: Principal, encoded: str | None, db: Session):
+        # The Security web server sends the member's own name from their verified Onesa sign-in.
+        # It only ever labels the caller's own subject, so nobody can rename someone else.
+        name = clean_display_name(encoded)
+        if not name:
+            return
+        known = db.get(MemberProfile, (principal.tenant_id, principal.subject))
+        if known and known.display_name == name:
+            return
+        # A separate short transaction: the request's own transaction keeps its tenant context.
+        with session_factory() as side:
+            with side.begin():
+                tenant_context(side, principal.tenant_id)
+                row = side.get(MemberProfile, (principal.tenant_id, principal.subject))
+                if row:
+                    row.display_name, row.updated_at = name, now()
+                else:
+                    side.add(MemberProfile(tenant_id=principal.tenant_id, subject=principal.subject,
+                                           display_name=name, updated_at=now()))
+
     def current_principal(authorization: str | None = Header(None),
-                          x_onesa_organization: str | None = Header(None), db: Session = Depends(get_db)):
+                          x_onesa_organization: str | None = Header(None),
+                          x_onesa_display_name: str | None = Header(None), db: Session = Depends(get_db)):
         if not authorization or not authorization.startswith("Bearer "):
             raise HTTPException(401, "Bearer access token required")
         if not x_onesa_organization:
             raise HTTPException(400, "Organization header required")
         access = verify_access_token(authorization[7:], cfg)
-        return authorize_member(db, access, x_onesa_organization)
+        principal = authorize_member(db, access, x_onesa_organization)
+        try:
+            remember_display_name(principal, x_onesa_display_name, db)
+        except IntegrityError:
+            pass  # A parallel request stored it first.
+        return principal
 
     def collector_principal(request: Request, authorization: str | None = Header(None), db: Session = Depends(get_db)):
         if not authorization or not authorization.startswith("Collector "):
             raise HTTPException(401, "Collector credential required")
-        # Only trusted TLS termination may set the ASGI scope extension. Never use caller-supplied headers.
-        verified = request.scope.get("onesa.mtls_verified") is True
-        return authorize_collector(db, authorization[10:], cfg.collector_mtls_required, verified)
+        # Only CollectorIngressAssertion sets these scope keys, after checking the
+        # edge's Ed25519 signature. Never use caller-supplied headers.
+        verified = request.scope.get(VERIFIED_KEY) is True
+        return authorize_collector(db, authorization[10:], cfg.collector_mtls_required, verified,
+                                   request.scope.get(SUBJECT_KEY) if verified else None)
 
     def audit(db, p: Principal, action: str, target: str):
         db.add(AuditEntry(tenant_id=p.tenant_id, actor_ref=p.subject, action=action, target_ref=target))
@@ -82,7 +129,7 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         required = {
             "organizations", "memberships", "collectors", "assets",
             "security_events", "alerts", "guardrail_policies", "audit_entries",
-            "findings", "remediation_proposals", "ai_agent_spans",
+            "findings", "remediation_proposals", "ai_agent_spans", "member_profiles",
         }
         try:
             db.execute(text("SELECT 1"))
@@ -114,8 +161,17 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
             return db.scalar(select(func.count()).select_from(model).where(model.tenant_id == p.tenant_id))
         # Membership was already verified for this tenant; RLS scopes the read too.
         organization = db.get(Organization, p.tenant_id)
+        def where_count(model, *conditions):
+            return db.scalar(select(func.count()).select_from(model).where(model.tenant_id == p.tenant_id, *conditions))
+        # In-app notifications: work waiting for this member, counted over the whole tenant.
+        attention = {
+            "alerts_active": where_count(Alert, Alert.status != "closed"),
+            "findings_to_review": where_count(Finding, Finding.status == "reported"),
+            "plans_for_your_decision": where_count(RemediationProposal, RemediationProposal.status == "pending",
+                                                   RemediationProposal.requested_by != p.subject) if p.role == "owner" else 0,
+        }
         return {"organization_id": p.tenant_id, "organization_name": organization.name if organization else None,
-                "role": p.role, "real_data": True,
+                "role": p.role, "real_data": True, "attention": attention,
                 "assets": count(Asset), "events": count(Event), "alerts": count(Alert),
                 "collectors": count(Collector), "findings": count(Finding), "remediation_proposals": count(RemediationProposal), "source": "Authorized Onesa Security collectors only"}
 
@@ -155,6 +211,15 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         audit(db, p, "alert.status_changed", a.id)
         db.commit()
         return {"id": a.id, "status": a.status}
+
+    @app.get("/v1/people")
+    def people(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+        # Names of current members only, so decisions and audit entries read as people, not IDs.
+        rows = db.execute(select(MemberProfile.subject, MemberProfile.display_name)
+                          .join(Membership, (Membership.tenant_id == MemberProfile.tenant_id)
+                                & (Membership.subject == MemberProfile.subject))
+                          .where(MemberProfile.tenant_id == p.tenant_id)).all()
+        return {"people": {subject: name for subject, name in rows}}
 
     @app.post("/v1/collectors")
     def add_collector(payload: CollectorRegistration, p: Principal = Depends(current_principal),

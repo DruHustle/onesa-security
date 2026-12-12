@@ -102,3 +102,26 @@ test("role refusals name exactly who can open a section", () => {
   assert.equal(sectionAudience(sections.find(s => s.slug === "ai-agent-traces")), "analysts, administrators and owners");
   assert.equal(sectionAudience(sections.find(s => s.slug === "administration")), "administrators and owners");
 });
+
+const {matches, searchQuery} = await import("../lib/search.ts");
+const {toCsv} = await import("../lib/csv.ts");
+
+test("search finds rows by every word, ignoring case and accents", () => {
+  assert.equal(searchQuery(["  Remote   desktop  ", "x"]), "Remote desktop");
+  assert.equal(searchQuery(undefined), "");
+  assert.equal(searchQuery("x".repeat(150)).length, 100);
+  assert.ok(matches("", ["anything"]));
+  assert.ok(matches("remote finance", ["Remote desktop exposed", "laptop:finance-07"]));
+  assert.ok(matches("zurich", ["Zürich office"]));
+  assert.ok(!matches("remote linux", ["Remote desktop exposed", "windows"]));
+  assert.ok(matches("cve-2024", [null, "CVE-2024-1234"]));
+});
+
+test("CSV export escapes text and neutralises spreadsheet formulas", () => {
+  const csv = toCsv([{a: "=HYPERLINK(\"x\")", b: 'Say "hi", then\nleave', c: null}, {a: "-1", b: "@sum", c: 3}],
+    [{header: "A", value: r => r.a}, {header: "B", value: r => r.b}, {header: "C", value: r => r.c}]);
+  assert.ok(csv.startsWith("﻿A,B,C\r\n"));
+  const [, first, second] = csv.slice(1).split("\r\n");
+  assert.equal(first, `"'=HYPERLINK(""x"")","Say ""hi"", then\nleave",`);
+  assert.equal(second, "'-1,'@sum,3");
+});

@@ -5,14 +5,26 @@ import {describeApiFailure, notConfigured, serviceUnavailable, sessionEnded, typ
 
 export type ApiResult<T> = { ok: true; data: T } | ApiFailure;
 
+/** A name to show colleagues: the profile name, never an email address. */
+export function ownDisplayName(user: {name?: unknown; nickname?: unknown} | undefined): string | undefined {
+  for (const value of [user?.name, user?.nickname]) {
+    if (typeof value !== "string") continue;
+    const name = value.replace(/\s+/g, " ").trim();
+    if (name && name.length <= 120 && !name.includes("@")) return name;
+  }
+  return undefined;
+}
+
 export async function securityApi<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
   // Never fetch a URL or tenant ID supplied by a browser. Only known relative API paths.
   if (!/^\/v1\/[a-z0-9/-]+$/.test(path)) return {ok: false, status: 400, error: "Invalid API path"};
   const config = readSecurityApiConfig();
   if (!config) return notConfigured;
   let token: string;
+  let displayName: string | undefined;
   try {
     ({token} = await auth0.getAccessToken());
+    displayName = ownDisplayName((await auth0.getSession())?.user);
   } catch {
     // Missing session or a refresh the identity provider refused: the user must sign in again.
     return sessionEnded;
@@ -23,6 +35,8 @@ export async function securityApi<T>(path: string, init?: RequestInit): Promise<
       headers: {
         "Authorization": `Bearer ${token}`,
         "X-Onesa-Organization": config.organization,
+        // The member's own name from their verified sign-in, so colleagues see a name, not an ID.
+        ...(displayName ? {"X-Onesa-Display-Name": encodeURIComponent(displayName)} : {}),
         "Accept": "application/json",
         ...(init?.body ? {"Content-Type": "application/json"} : {}),
       },

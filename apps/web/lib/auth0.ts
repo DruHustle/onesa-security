@@ -45,8 +45,9 @@ function prefersHtml(request: NextRequest) {
 }
 
 export const auth0 = {
-  async getSession() {
-    return client ? client.getSession() : null;
+  async getSession(request?: NextRequest) {
+    if (!client) return null;
+    return request ? client.getSession(request) : client.getSession();
   },
   async getAccessToken() {
     if (!client) throw new Error("Onesa Security identity is not configured");

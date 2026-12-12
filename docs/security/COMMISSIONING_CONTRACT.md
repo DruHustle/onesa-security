@@ -2,7 +2,7 @@
 
 Status (2026-12-12):
 - **Restricted engineering deployment**: the protected web host, the Oracle API and the owner's Onesa UG workspace are commissioned, and a signed owner session works end to end.
-- **Customer GO is NOT given.** Collector mTLS, an off-site backup and the acceptance items below are still open; see `RELEASE_DECISION.md`.
+- **Customer GO is NOT given.** An off-site backup and the acceptance items below are still open; see `RELEASE_DECISION.md`.
 
 ## Existing verified settings
 
@@ -38,7 +38,7 @@ The Auth0 tenant runs on the Free plan, and all 10 application slots and all 10 
 - **Stack:** API `d5c733b` with PostgreSQL 17 runs on the Oracle host as Compose project `onesa-security-production`, on loopback port 18088.
 - **Roles:** migrations 001–003 were applied by the migration owner. The runtime role `onesa_api` is neither superuser nor BYPASSRLS, and FORCE RLS is on all 11 tables.
 - **Ingress:** `security-api.onesa.eu` goes through the existing Cloudflare tunnel.
-- **Collectors:** event endpoints still fail closed, because no trusted mTLS ingress exists yet.
+- **Collectors:** mTLS ingress through `security-collector.onesa.eu`, qualified live on 2026-12-12. A real Linux test host's failed SSH sign-ins raised an alert, and bad certificates were refused. See `COLLECTOR_INGRESS.md`.
 - **Backups:** nightly dumps are kept 14 days, and a restore was checked. They are not off-site.
 
 The original requirement follows. Deploy the reviewed FastAPI image on the existing Onesa Oracle backend through a tested private service account. Apply migrations 001 → 002 → 003 with a **different migration owner** from the runtime `NOBYPASSRLS` database role. Validate backup/restore and the restricted API container `/readyz` using the real database. Implement a trusted TLS/mTLS ingress for collector traffic; client-supplied TLS headers cannot constitute certificate validation. Only after the service is independently healthy should the exact `security-api.onesa.eu` route and DNS record be configured.

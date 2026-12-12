@@ -65,11 +65,13 @@ Owner instruction: "Deploy the Onesa Security API to production." This does **no
   - A nightly logical dump runs at 03:40 UTC and is kept 14 days.
   - A restore of the post-bootstrap dump matched live row counts.
   - A separate restore into a network-less container kept FORCE RLS, the policies and the runtime grants.
+- **Collector mTLS ingress** (#39, API `20d36ee`), as recorded in `COLLECTOR_INGRESS.md`.
+  - **Event to alert:** a real Linux test host's failed SSH sign-ins went through `security-collector.onesa.eu` and raised ONESA-AUTH-003 in the owner's workspace.
+  - **Refused live:** missing, self-signed, revoked and wrong-collector certificates, a wrong credential, and forged assertions.
 
 **Still open before any customer GO:**
-- **Collectors:** trusted mTLS ingress. Collector event endpoints fail closed today.
 - **Backups:** an off-site copy. Dumps live on the VM disk only.
 - **Live checks not yet run:** a cross-tenant denial on production, and the MFA step-up (≤ 5 minutes) for owner and admin actions.
-- **Data path:** a real collector → event → alert → case flow, with audit.
+- **Data path:** the analyst case flow on production (investigate and close a collector alert, with audit), and collectors on real customer endpoints. The Linux agent is still a read-only preview.
 - **Operations and review:** monitoring and alerting for the API, an independent security review, and pen and latency testing.
 - **Team access:** a Security membership for further staff. `andrew@onesa.eu` has the Identity grant but no tenant membership; the API has no membership-management endpoint, so adding one is an offline migration-owner action.

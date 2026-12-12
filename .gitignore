@@ -14,3 +14,5 @@ coverage/
 *.log
 *.tsbuildinfo
 *.egg-info/
+test-results/
+playwright-report/

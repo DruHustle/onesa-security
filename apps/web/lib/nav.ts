@@ -30,3 +30,10 @@ export function canOpenSection(section: (typeof sections)[number], role: unknown
 export function hasAnalystAccess(role: string) {
   return role === "analyst" || role === "admin" || role === "owner";
 }
+
+/** Who may open a section, in words, for the page shown when a role cannot. */
+export function sectionAudience(section: (typeof sections)[number]) {
+  if (section.slug === "ai-agent-traces") return "analysts, administrators and owners";
+  if (section.group === "Manage") return "administrators and owners";
+  return "every member of the organization";
+}

@@ -24,6 +24,17 @@ test("an analyst sees what needs attention and goes straight to it", async ({pag
   await expect(page.getByText("finance-07").first()).toBeVisible();
 });
 
+test("empty history tabs distinguish active work from an empty workspace", async ({page}) => {
+  await signIn(page, "analyst", {returnTo: "/security-operations?view=closed"});
+  await expect(page.getByRole("heading", {name: "No closed alerts in this view"})).toBeVisible();
+  await page.getByRole("link", {name: "Review active alerts"}).click();
+  await expect(page.getByRole("article").first()).toBeVisible();
+  await page.goto("/vulnerabilities?view=reviewed");
+  await expect(page.getByRole("heading", {name: "No reviewed weaknesses in this view"})).toBeVisible();
+  await page.getByRole("link", {name: "See pending reviews"}).click();
+  await expect(page.getByRole("article").first()).toBeVisible();
+});
+
 test("an analyst investigates and closes an alert, and finds it under Closed", async ({page}) => {
   await signIn(page, "analyst", {returnTo: "/security-operations"});
   await expect(page.getByRole("link", {name: /Needs action/})).toHaveAttribute("aria-current", "page");

@@ -189,10 +189,21 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         return [{"id": e.id, "event_type": e.event_type, "subject_ref": e.subject_ref,
                  "occurred_at": e.occurred_at, "received_at": e.received_at} for e in data]
 
+    def queue_rows(db, query, active, include_open):
+        # The default stays newest 100 for exports and existing API consumers.
+        # Work views also need unresolved records that newer decisions pushed out.
+        recent = db.scalars(query.limit(100)).all()
+        if not include_open or len(recent) < 100:
+            return recent
+        visible = {row.id for row in recent}
+        pending = db.scalars(query.where(active).limit(100)).all()
+        return recent + [row for row in pending if row.id not in visible]
+
     @app.get("/v1/alerts")
-    def alerts(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
-        data = db.scalars(select(Alert).where(Alert.tenant_id == p.tenant_id)
-                          .order_by(Alert.created_at.desc()).limit(100)).all()
+    def alerts(include_open: bool = False, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+        query = (select(Alert).where(Alert.tenant_id == p.tenant_id)
+                 .order_by(Alert.created_at.desc(), Alert.id.desc()))
+        data = queue_rows(db, query, Alert.status != "closed", include_open)
         return [{"id": a.id, "rule_id": a.rule_id, "title": a.title, "severity": a.severity,
                  "subject_ref": a.subject_ref, "explanation": a.explanation, "event_ids": a.event_ids,
                  "status": a.status, "assigned_to": a.assigned_to, "disposition": a.disposition,
@@ -332,9 +343,10 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
 
 
     @app.get("/v1/findings")
-    def list_findings(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
-        rows = db.scalars(select(Finding).where(Finding.tenant_id == p.tenant_id)
-                          .order_by(Finding.last_seen.desc()).limit(100)).all()
+    def list_findings(include_open: bool = False, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+        query = (select(Finding).where(Finding.tenant_id == p.tenant_id)
+                 .order_by(Finding.last_seen.desc(), Finding.id.desc()))
+        rows = queue_rows(db, query, Finding.status == "reported", include_open)
         return [{"id": f.id, "title": f.title, "category": f.category, "severity": f.severity,
                  "asset_ref": f.asset_ref, "cve_id": f.cve_id, "status": f.status,
                  "evidence_ref": f.evidence_ref, "source": "collector-reported; not verified exploitation",
@@ -394,9 +406,10 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         return {"id": finding.id, "status": finding.status, "verified_by": p.subject}
 
     @app.get("/v1/remediation-proposals")
-    def list_proposals(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
-        rows = db.scalars(select(RemediationProposal).where(RemediationProposal.tenant_id == p.tenant_id)
-                          .order_by(RemediationProposal.created_at.desc()).limit(100)).all()
+    def list_proposals(include_open: bool = False, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+        query = (select(RemediationProposal).where(RemediationProposal.tenant_id == p.tenant_id)
+                 .order_by(RemediationProposal.created_at.desc(), RemediationProposal.id.desc()))
+        rows = queue_rows(db, query, RemediationProposal.status == "pending", include_open)
         return [{"id": r.id, "finding_id": r.finding_id, "action_type": r.action_type,
                  "action_summary": r.action_summary, "impact_summary": r.impact_summary,
                  "rollback_plan": r.rollback_plan, "requested_by": r.requested_by,

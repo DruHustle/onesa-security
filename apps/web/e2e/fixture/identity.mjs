@@ -24,7 +24,8 @@ function sign(payload) {
   return unsigned + "." + createSign("RSA-SHA256").update(unsigned).sign(privateKey).toString("base64url");
 }
 
-function tokens({user, nonce, audience, clientId, mfaTime}) {
+function tokens({user, nonce, audience, clientId, mfaTime, sid = randomUUID()}) {
+  // Like Auth0, every sign-in is a provider session with its own sid, kept across refreshes.
   const now = Math.floor(Date.now() / 1000);
   const person = people[user];
   const access = {iss: ISSUER, sub: person.sub, aud: [audience], iat: now, exp: now + TTL, scope: "openid profile email offline_access", azp: clientId};
@@ -33,10 +34,10 @@ function tokens({user, nonce, audience, clientId, mfaTime}) {
     access[CLAIMS + "user_id"] = person.sub;
   }
   if (mfaTime) access[CLAIMS + "mfa_time"] = mfaTime;
-  const id = {iss: ISSUER, sub: person.sub, aud: clientId, iat: now, exp: now + TTL, name: person.name, email: `${user}@people.e2e.test`, email_verified: true};
+  const id = {iss: ISSUER, sub: person.sub, aud: clientId, iat: now, exp: now + TTL, sid, name: person.name, email: `${user}@people.e2e.test`, email_verified: true};
   if (nonce) id.nonce = nonce;
   const refresh = randomUUID();
-  refreshTokens.set(refresh, {user, audience, clientId, mfaTime});
+  refreshTokens.set(refresh, {user, audience, clientId, mfaTime, sid});
   return {access_token: sign(access), id_token: sign(id), refresh_token: refresh, token_type: "Bearer", expires_in: TTL, scope: access.scope};
 }
 

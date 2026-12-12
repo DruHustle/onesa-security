@@ -4,6 +4,7 @@ import {MFA_ACR, callbackBase, callbackResumePath, renewalPath, renewalResumePat
 import {describeApiFailure} from "../lib/api-errors.ts";
 import {formatUtc, plural} from "../lib/format.ts";
 import {EVIDENCE_PATTERN} from "../lib/validation.ts";
+import {endedSessionMarker, isSessionCookie, withoutSessionCookies} from "../lib/ended-session.ts";
 
 const base = new URL("https://security.onesa.eu");
 
@@ -100,4 +101,23 @@ test("a denied silent renewal asks the user to sign in again; a denied sign-in e
   assert.equal(callbackResumePath({failed: false, returnTo: renewal, base}), renewal);
   assert.equal(callbackResumePath({failed: true, oauthCode: "access_denied", returnTo: "/vulnerabilities", base}), "/?sign-in=denied");
   assert.equal(callbackResumePath({failed: true, oauthCode: "access_denied", returnTo: "/session/resumed-elsewhere", base}), "/?sign-in=denied");
+});
+
+test("a signed-out session is recognised by fingerprint, never by its raw IDs", async () => {
+  const session = {user: {sub: "auth0|abc"}, internal: {sid: "sid-123", createdAt: 1765500000}};
+  const marker = await endedSessionMarker(session);
+  assert.match(marker, /^[0-9a-f]{64}$/);
+  assert.ok(!marker.includes("sid-123") && !marker.includes("abc"));
+  assert.equal(await endedSessionMarker({...session, tokenSet: {accessToken: "refreshed"}}), marker, "a token refresh keeps the same session");
+  assert.notEqual(await endedSessionMarker({...session, internal: {sid: "sid-456", createdAt: 1765500000}}), marker, "a new sign-in is a new session");
+  assert.match(await endedSessionMarker({user: {sub: "auth0|abc"}, internal: {sid: "", createdAt: 1765500000}}), /^[0-9a-f]{64}$/);
+  assert.equal(await endedSessionMarker(null), null);
+  assert.equal(await endedSessionMarker({user: {}, internal: {sid: ""}}), null);
+});
+
+test("only the identity SDK's session cookies are dropped", () => {
+  for (const name of ["__session", "__session__0", "__session__12"]) assert.ok(isSessionCookie(name), name);
+  for (const name of ["__session_x", "__txn_abc", "onesa_security_signed_out", "session"]) assert.ok(!isSessionCookie(name), name);
+  assert.equal(withoutSessionCookies("__session__0=a; theme=dark; __session__1=b;onesa_security_signed_out=1"), "theme=dark; onesa_security_signed_out=1");
+  assert.equal(withoutSessionCookies(null), "");
 });

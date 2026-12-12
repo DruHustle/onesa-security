@@ -212,6 +212,24 @@ test("signing out confirms it and offers sign-in again", async ({page}) => {
   await expect(page.getByRole("link", {name: "Sign in", exact: true})).toBeVisible();
 });
 
+test("signing out sticks even when a late response writes the old session back", async ({page, context}) => {
+  await signIn(page, "analyst");
+  const session = (await context.cookies()).filter(cookie => /^__session(__\d+)?$/.test(cookie.name));
+  expect(session.length).toBeGreaterThan(0);
+  await page.getByRole("link", {name: "Sign out"}).click();
+  await expect(page.getByText("You have signed out of Onesa Security.")).toBeVisible();
+  // A link prefetch that was in flight during sign-out answers late and restores the old cookie.
+  await context.addCookies(session);
+  await page.goto("/security-operations");
+  await expect(page.getByRole("heading", {name: "Fixture sign-in"})).toBeVisible();
+  expect((await context.cookies()).filter(cookie => /^__session(__\d+)?$/.test(cookie.name))).toEqual([]);
+  // Signing in again is a new session: the ended-session marker is still set, and it is unaffected.
+  await signIn(page, "analyst", {returnTo: "/security-operations"});
+  await expect(page.getByRole("heading", {name: "Security Operations"})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", {name: "Security Operations"})).toBeVisible();
+});
+
 test("the Onesa Security lockup reads as one name and keeps one line", async ({browser}) => {
   async function expectLockup(page, lockup) {
     const word = lockup.locator(".lockup-word");

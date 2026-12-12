@@ -81,6 +81,17 @@ superuser or BYPASSRLS role.
 - A grant in Onesa Identity is separate from tenant membership. A user needs
   both: Identity issues the `security` product, and Security checks membership.
 
+## Further members
+
+`python -m app.add_member --org-id <uuid> --subject <sub> --role <viewer|analyst|admin|owner>`.
+
+- Run it the same way as the bootstrap: a one-off container from the deployed
+  image, as the migration owner. The runtime role cannot write memberships.
+- It adds one member and writes a `membership.created` audit entry, shown in
+  the workspace's Audit trail.
+- It never changes an existing member's role, so a typo cannot promote or
+  demote anyone. The person also needs the `security` grant in Onesa Identity.
+
 ## Backups
 
 - **Nightly:** `deploy/host/backup.sh` runs from `onesa-security-backup.timer`

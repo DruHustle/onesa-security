@@ -114,8 +114,17 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
             return db.scalar(select(func.count()).select_from(model).where(model.tenant_id == p.tenant_id))
         # Membership was already verified for this tenant; RLS scopes the read too.
         organization = db.get(Organization, p.tenant_id)
+        def where_count(model, *conditions):
+            return db.scalar(select(func.count()).select_from(model).where(model.tenant_id == p.tenant_id, *conditions))
+        # In-app notifications: work waiting for this member, counted over the whole tenant.
+        attention = {
+            "alerts_active": where_count(Alert, Alert.status != "closed"),
+            "findings_to_review": where_count(Finding, Finding.status == "reported"),
+            "plans_for_your_decision": where_count(RemediationProposal, RemediationProposal.status == "pending",
+                                                   RemediationProposal.requested_by != p.subject) if p.role == "owner" else 0,
+        }
         return {"organization_id": p.tenant_id, "organization_name": organization.name if organization else None,
-                "role": p.role, "real_data": True,
+                "role": p.role, "real_data": True, "attention": attention,
                 "assets": count(Asset), "events": count(Event), "alerts": count(Alert),
                 "collectors": count(Collector), "findings": count(Finding), "remediation_proposals": count(RemediationProposal), "source": "Authorized Onesa Security collectors only"}
 

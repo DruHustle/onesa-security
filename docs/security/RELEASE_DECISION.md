@@ -42,3 +42,34 @@ This update supersedes the earlier **infrastructure-status** statements in this 
 - **Current deployment limitation:** a direct follow-up Vercel API deployment request returned HTTP 402 `api-deployments-free-per-day`; do not upgrade or charge the team without explicit approval. Normal Git-integrated deployments continue to be the approved branch-based release path.
 
 The existing Onesa Identity repository recognizes the `security` product and its web registration return, but a user grant alone does not create an Onesa Security tenant membership. Complete dedicated application registration, strict membership mapping, API/DB/mTLS deployment and authenticated browser tests before assigning customer GO.
+
+## Production commissioning update — 2026-12-12 (restricted engineering deployment)
+
+Owner instruction: "Deploy the Onesa Security API to production." This does **not** change the customer decision: still **NO-GO for customers**. Vercel Authentication stays on `security.onesa.eu`.
+
+**Qualified with evidence:**
+- **Identity.**
+  - Production signs in through the shared Onesa Intranet client with the Portal API audience.
+  - The owner's real sign-in used the Onesa authenticator. A product-less account was denied, so a missing Security grant gives "Onesa did not allow this sign-in".
+  - Silent renewal and "Sign in again" were exercised with a local rig and the live Identity.
+- **API on the Oracle host.**
+  - API image `d5c733b` was built on the host from the merged `services/api` tree (`f1a971e`).
+  - PostgreSQL 17 is migrated by the migration owner. FORCE RLS is on all 11 tables, with 11 policies.
+  - The runtime role `onesa_api` is neither superuser nor BYPASSRLS.
+  - `/readyz` is ready locally and at `https://security-api.onesa.eu`, and requests without a token get 401.
+- **Tenant.**
+  - Onesa UG `fd7733fe-0057-45dc-aaa2-5eb812c2080f` was bootstrapped with the owner's subject. The first attempt exposed an insert-order bug, fixed in #36.
+  - The live web app reports `backend: ready`. All 11 sections and the overview load for the signed-in owner ("Your role: Owner").
+  - The API log shows only authenticated `200` reads.
+- **Backups.**
+  - A nightly logical dump runs at 03:40 UTC and is kept 14 days.
+  - A restore of the post-bootstrap dump matched live row counts.
+  - A separate restore into a network-less container kept FORCE RLS, the policies and the runtime grants.
+
+**Still open before any customer GO:**
+- **Collectors:** trusted mTLS ingress. Collector event endpoints fail closed today.
+- **Backups:** an off-site copy. Dumps live on the VM disk only.
+- **Live checks not yet run:** a cross-tenant denial on production, and the MFA step-up (≤ 5 minutes) for owner and admin actions.
+- **Data path:** a real collector → event → alert → case flow, with audit.
+- **Operations and review:** monitoring and alerting for the API, an independent security review, and pen and latency testing.
+- **Team access:** a Security membership for further staff. `andrew@onesa.eu` has the Identity grant but no tenant membership; the API has no membership-management endpoint, so adding one is an offline migration-owner action.

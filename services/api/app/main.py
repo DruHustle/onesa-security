@@ -15,6 +15,7 @@ from .auth import ROLE_RANK, Principal, authorize_collector, authorize_member, r
 from .config import Settings
 from .database import db_factory, tenant_context
 from .detection import evaluate_event
+from .ingress import SUBJECT_KEY, VERIFIED_KEY, CollectorIngressAssertion, load_public_key
 from .guardrails import inspect_text, sanitize_model_output, inspect_with_budget
 from .models import Alert, Asset, AuditEntry, Collector, Event, GuardrailPolicy, Finding, MemberProfile, Membership, Organization, RemediationProposal, AgentTraceSpan, now
 from .schemas import AlertChange, AssetInput, ChatRequest, CollectorRegistration, EventInput, InspectRequest, PolicyUpdate, FindingInput, FindingResolution, RemediationRequest, RemediationDecision, AgentSpanInput
@@ -39,6 +40,11 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         _, session_factory = db_factory(cfg.database_url)
     app = FastAPI(title="Onesa Security API", version="0.1.0", docs_url=None, redoc_url=None)
     app.state.settings = cfg
+    app.add_middleware(
+        CollectorIngressAssertion,
+        public_key=load_public_key(cfg.collector_ingress_public_key) if cfg.collector_ingress_public_key else None,
+        host=cfg.collector_ingress_host,
+    )
 
     @app.middleware("http")
     async def private_api_headers(request: Request, call_next):
@@ -97,9 +103,11 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
     def collector_principal(request: Request, authorization: str | None = Header(None), db: Session = Depends(get_db)):
         if not authorization or not authorization.startswith("Collector "):
             raise HTTPException(401, "Collector credential required")
-        # Only trusted TLS termination may set the ASGI scope extension. Never use caller-supplied headers.
-        verified = request.scope.get("onesa.mtls_verified") is True
-        return authorize_collector(db, authorization[10:], cfg.collector_mtls_required, verified)
+        # Only CollectorIngressAssertion sets these scope keys, after checking the
+        # edge's Ed25519 signature. Never use caller-supplied headers.
+        verified = request.scope.get(VERIFIED_KEY) is True
+        return authorize_collector(db, authorization[10:], cfg.collector_mtls_required, verified,
+                                   request.scope.get(SUBJECT_KEY) if verified else None)
 
     def audit(db, p: Principal, action: str, target: str):
         db.add(AuditEntry(tenant_id=p.tenant_id, actor_ref=p.subject, action=action, target_ref=target))

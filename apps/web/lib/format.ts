@@ -48,6 +48,21 @@ export function eventTypeLabel(type: string) {
   return eventTypes[type] ?? type;
 }
 
+/** A record's author without a known name. Collectors are listed by a short ID, as elsewhere in the app. */
+export function actorLabel(ref: string) {
+  const collector = /^collector:([0-9a-f]{8})-[0-9a-f-]{27}$/.exec(ref);
+  return collector ? `Collector ${collector[1]}` : ref;
+}
+
+// The steps and results the agent-trace API accepts, in plain words.
+const agentWords: Record<string, string> = {
+  inference: "Model call", retrieval: "Retrieval", planning: "Planning", policy: "Policy check", tool_review: "Tool review", response: "Response",
+  success: "Succeeded", denied: "Denied", error: "Failed", timeout: "Timed out",
+};
+export function agentStepLabel(value: string) {
+  return agentWords[value] ?? value;
+}
+
 const severityOrder: Record<string, number> = {critical: 0, high: 1, medium: 2, low: 3};
 export function severityRank(severity: string) {
   return severityOrder[severity] ?? 4;

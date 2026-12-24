@@ -1,7 +1,8 @@
 import type {Metadata} from "next";
+import "./opening.css";
 import "./globals.css";
 export const metadata: Metadata = {
-  title: {default: "Onesa Security · See what matters", template: "%s | Onesa Security"},
+  title: {default: "Onesa Security · From alert to answer", template: "%s | Onesa Security"},
   description: "Onesa Security turns what your own systems report into clear next steps: alerts to investigate, weaknesses to settle, fixes approved by a second person and AI prompts put to the test.",
   robots: {index: false, follow: false},
 };

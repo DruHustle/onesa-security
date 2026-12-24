@@ -3,7 +3,7 @@ import {cookies} from "next/headers";
 import {redirect} from "next/navigation";
 import {auth0, identityConfigured, registrationReviewPath} from "../lib/auth0";
 import {securityApi, securityWorkQueue} from "../lib/server-api";
-import {Shell, SectionHeader, WorkspaceAccess, roleLabel, type Attention} from "../components/Shell";
+import {Shell, SectionHeader, WorkspaceAccess, type Attention} from "../components/Shell";
 import {SecurityWelcome, signInNoticeText, type SignInNotice} from "../components/SecurityWelcome";
 import {renewEndedSession} from "../lib/session-renewal";
 import {hasAnalystAccess, isWorkspaceRole} from "../lib/nav";
@@ -45,18 +45,18 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
   const firstRun = data.collectors === 0 && data.assets === 0 && data.events === 0 && data.findings === 0;
   const organization = data.organization_name || "your organization";
   const cards = [
-    {name: "Systems reporting", value: data.assets, text: "Assets your collectors have reported", href: "/assets-endpoints"},
+    {name: "Systems reporting", value: data.assets, text: "Systems your collectors have reported", href: "/assets-endpoints"},
     {name: "Security events", value: data.events, text: "Events received from collectors", href: "/threat-detection"},
     {name: "Alerts", value: data.alerts, text: "Raised by detection rules, open and closed", href: "/security-operations?view=all"},
-    {name: "Weaknesses", value: data.findings, text: "Reported by collectors; not proof of exploitation", href: "/vulnerabilities?view=all"},
-    {name: "Fix plans", value: data.remediation_proposals, text: "Plans only; nothing runs automatically", href: "/security-upgrades"},
-    {name: "Collectors", value: data.collectors, text: "Enrolled collection identities"},
+    {name: "Weaknesses", value: data.findings, text: "Reported by collectors. Not proof of exploitation", href: "/vulnerabilities?view=all"},
+    {name: "Fix plans", value: data.remediation_proposals, text: "Plans only. Nothing runs automatically", href: "/security-upgrades"},
+    {name: "Collectors", value: data.collectors, text: "Enrolled so far, expired and revoked included"},
   ];
   return <Shell active="" name={session.user.name} role={data.role} organization={data.organization_name} attention={data.attention}>
     <SectionHeader kicker="Overview" icon="overview" title="Security overview" description={`Where ${organization} needs you today, from what your connected sources report.`}/>
-    <div className="header-trailing"><span className="data-chip">As of {formatUtc(new Date().toISOString())}</span><a href="/">Refresh</a><span>Your role: {roleLabel(data.role)}</span></div>
+    <div className="header-trailing"><span className="data-chip">As of {formatUtc(new Date().toISOString())}</span><a href="/">Refresh</a></div>
     {firstRun ? <GetStarted canReview={hasAnalystAccess(data.role)}/> : <section className="panel" aria-labelledby="attention-heading">
-      <div className="panel-heading"><div><h2 id="attention-heading">Where you’re needed</h2><p>Up to 100 open alerts, unreviewed weaknesses and pending fix plans per queue.</p></div></div>
+      <div className="panel-heading"><div><h2 id="attention-heading">Where you’re needed</h2><p>Each queue counts up to 100 open items.</p></div></div>
       {!queuesLoaded ? <p className="info-text">Open work could not be loaded just now. Refresh the page to try again.</p>
         : items.length ? <ul className="attention-list">{items.map(item => <li key={item.key} className={`attention-item ${item.tone}`}>
           <div><strong>{item.title}</strong><span>{item.detail}</span></div>
@@ -72,9 +72,9 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
     <section className="panel"><div className="panel-heading"><div><h2>What Onesa Security watches today</h2><p>So you know what an empty page does and does not mean.</p></div></div>
       <div className="info-list">
         <div><strong>Alerts</strong><span>Repeated failed sign-ins, privilege changes and persistence on endpoints, from {plural(data.collectors, "enrolled collector")}</span></div>
-        <div><strong>Weaknesses</strong><span>Reported by collectors; Onesa Security does not scan systems itself</span></div>
-        <div><strong>AI guardrails</strong><span>Pattern checks for prompt injection and secrets; email addresses masked</span></div>
-        <div><strong>Fixes</strong><span>Planned and approved here; nothing is changed on your systems automatically</span></div>
+        <div><strong>Weaknesses</strong><span>Reported by collectors. Onesa Security does not scan systems itself</span></div>
+        <div><strong>AI guardrails</strong><span>Pattern checks for prompt injection and secrets. Email addresses can be masked</span></div>
+        <div><strong>Fixes</strong><span>Planned and approved here. Nothing is changed on your systems automatically</span></div>
       </div>
     </section>
   </Shell>;

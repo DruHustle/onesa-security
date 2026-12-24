@@ -33,7 +33,7 @@ export function AlertAction({id, status, assignedTo, me}: {id: string; status: s
     {(status !== "investigating" || !mine) && <div className="button-pair start"><button disabled={Boolean(busy)} type="button" className="secondary" onClick={()=>update("investigating", "start", me || null)}>
       {busy === "start" ? "Starting…" : status === "investigating" ? "Take over investigation" : "Start investigation"}</button></div>}
     <label htmlFor={`note-${id}`}>What did you find?</label>
-    <input id={`note-${id}`} type="text" maxLength={300} value={disposition} onChange={e=>setDisposition(e.target.value)} placeholder="For example: expected vendor update task" aria-describedby={`note-hint-${id}`}/>
+    <input id={`note-${id}`} type="text" maxLength={300} value={disposition} onChange={e=>setDisposition(e.target.value)} placeholder="For example: vendor update" aria-describedby={`note-hint-${id}`}/>
     <small id={`note-hint-${id}`} className="field-hint">Required to close the alert. Visible to your organization.</small>
     <div className="button-pair start"><button disabled={Boolean(busy) || !disposition.trim()} type="button" onClick={()=>update("closed", "close", assignedTo || me || null)}>{busy === "close" ? "Closing…" : "Close alert"}</button></div>
     <ActionError failure={failure}/></div>;

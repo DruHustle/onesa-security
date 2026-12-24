@@ -3,7 +3,8 @@
 These Playwright specs press the same buttons a member would: triage an alert, review a weakness,
 propose a fix plan and approve it with a fresh multi-factor check, run an AI check, meet a role
 limit, request access and sign out. They also run axe (WCAG 2.2 A/AA) on every page for each
-role at 1440 px and 375 px, in light and dark mode, and fail on sideways scrolling.
+role at 1440 px and 375 px, in light and dark mode, and fail on sideways scrolling. `layout.spec.mjs`
+checks that sign-in is in the first view on small phones and that tables stay readable there.
 
 `fixture/start.mjs` starts everything on loopback: a throwaway OpenID provider (`fixture/identity.mjs`)
 with one sign-in button per fixture person, the real Security API on a temporary SQLite database

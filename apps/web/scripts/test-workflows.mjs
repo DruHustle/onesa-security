@@ -11,7 +11,7 @@ registerHooks({
   },
 });
 
-const {formatWhen, timeAgo, eventTypeLabel, severityRank, auditActionLabel, guardrailOutcome} = await import("../lib/format.ts");
+const {formatWhen, timeAgo, eventTypeLabel, severityRank, auditActionLabel, guardrailOutcome, actorLabel, agentStepLabel} = await import("../lib/format.ts");
 const {attentionItems} = await import("../lib/attention.ts");
 const {isEvidenceRef, decisionDraftKey, EVIDENCE_PATTERN} = await import("../lib/validation.ts");
 const {describeApiFailure, requestAccessHref, notConfigured} = await import("../lib/api-errors.ts");
@@ -128,4 +128,13 @@ test("CSV export escapes text and neutralises spreadsheet formulas", () => {
   const [, first, second] = csv.slice(1).split("\r\n");
   assert.equal(first, `"'=HYPERLINK(""x"")","Say ""hi"", then\nleave",`);
   assert.equal(second, "'-1,'@sum,3");
+});
+
+test("collectors and agent steps are named in plain words, and unknown values stay as they are", () => {
+  assert.equal(actorLabel("collector:dae467d2-27e1-4c55-9b0f-0123456789ab"), "Collector dae467d2");
+  assert.equal(actorLabel("collector:not-an-id"), "collector:not-an-id");
+  assert.equal(actorLabel("auth0|abc"), "auth0|abc");
+  assert.equal(agentStepLabel("tool_review"), "Tool review");
+  assert.equal(agentStepLabel("denied"), "Denied");
+  assert.equal(agentStepLabel("something_new"), "something_new");
 });

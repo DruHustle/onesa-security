@@ -59,7 +59,7 @@ export function CollectorEnroll() {
   </form>;
 }
 
-export function CollectorRevoke({id, name}: {id: string; name: string}) {
+export function CollectorRevoke({id, name, ended = false}: {id: string; name: string; ended?: boolean}) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -76,7 +76,7 @@ export function CollectorRevoke({id, name}: {id: string; name: string}) {
   }
   if (!confirming) return <div className="row-action"><button type="button" className="secondary" onClick={() => setConfirming(true)}>Revoke</button></div>;
   return <div className="row-action">
-    <p className="field-hint">Revoke “{name}”? Its credential stops working at once. This can’t be undone; add a new collector to reconnect.</p>
+    <p className="field-hint">Revoke “{name}”? {ended ? "It has already ended. Revoke it if you no longer watch its systems: the overview then stops mentioning them." : "Its credential stops working at once."} This can’t be undone; add a new collector to reconnect.</p>
     <div className="button-pair start">
       <button type="button" className="danger" disabled={busy} onClick={revoke}>{busy ? "Revoking…" : "Revoke now"}</button>
       <button type="button" className="secondary" disabled={busy} onClick={() => { setConfirming(false); setFailure(null); }}>Keep it</button>

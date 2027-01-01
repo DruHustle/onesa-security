@@ -19,9 +19,44 @@ test("an analyst sees what needs attention and goes straight to it", async ({pag
   await expect(page.getByText("3 alerts need action", {exact: true})).toBeVisible();
   await expect(page.getByText("4 weaknesses to review", {exact: true})).toBeVisible();
   await expect(page.getByRole("link", {name: "7 waiting for you: open the overview"})).toBeVisible();
-  await page.getByRole("link", {name: /Systems reporting/}).click();
+  await page.getByRole("link", {name: /Reported systems/}).click();
   await expect(page).toHaveURL(/\/assets-endpoints$/);
   await expect(page.getByText("finance-07").first()).toBeVisible();
+});
+
+test("everyone is told that a system went quiet, and only administrators that its collector ended", async ({browser}) => {
+  for (const [user, mfa] of [["viewer", "none"], ["analyst", "fresh"]]) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await signIn(page, user, {mfa});
+    const quiet = page.getByRole("listitem").filter({hasText: "warehouse-02 has not reported for 3 days"});
+    await expect(quiet).toContainText(/Last report \d{1,2} \w+ \d{4}, \d{2}:\d{2} UTC\./);
+    await expect(page.getByText("Warehouse collector")).toHaveCount(0);
+    await quiet.getByRole("link", {name: /^View system.*warehouse-02 has not reported for 3 days$/}).click();
+    await expect(page).toHaveURL(/\/assets-endpoints$/);
+    // Quiet systems come first, and no other system carries the mark.
+    await expect(page.getByRole("row").nth(1)).toContainText(/warehouse-02\s*Quiet/);
+    await expect(page.getByRole("row").filter({hasText: "Quiet"})).toHaveCount(1);
+    await context.close();
+  }
+});
+
+test("an admin retires an ended collector, and the overview stops mentioning it", async ({page}) => {
+  await signIn(page, "admin");
+  await expect(page.getByText("warehouse-02 has not reported for 3 days", {exact: true})).toBeVisible();
+  await page.getByRole("link", {name: /^Open Integrations.*“Warehouse collector” has ended$/}).click();
+  await expect(page).toHaveURL(/\/integrations$/);
+  const ended = page.getByRole("listitem").filter({hasText: "Warehouse collector"});
+  await expect(ended).toContainText("Expired");
+  await ended.getByRole("button", {name: "Revoke"}).click();
+  await expect(ended).toContainText("It has already ended. Revoke it if you no longer watch its systems");
+  await ended.getByRole("button", {name: "Revoke now"}).click();
+  await expect(announcement(page)).toContainText("Collector “Warehouse collector” revoked.");
+  await page.goto("/");
+  await expect(page.getByText("3 alerts need action", {exact: true})).toBeVisible();
+  await expect(page.getByText(/warehouse/i)).toHaveCount(0);
+  await page.goto("/assets-endpoints");
+  await expect(page.getByRole("row").filter({hasText: "warehouse-02"})).toContainText("No longer watched");
 });
 
 test("empty history tabs distinguish active work from an empty workspace", async ({page}) => {
@@ -42,8 +77,10 @@ test("an analyst investigates and closes an alert, and finds it under Closed", a
   await alert.getByRole("button", {name: "Start investigation"}).click();
   await expect(announcement(page)).toContainText("Investigation started. You are the investigator.");
   await expect(alert).toContainText("Investigator: you");
+  await expect(alert).toContainText("Across 2 systems: db-01 and web-01");
   await alert.locator("summary", {hasText: /evidence event/}).click();
   await expect(alert.getByText("Failed sign-in").first()).toBeVisible();
+  await expect(alert.getByRole("listitem").filter({hasText: "db-01"}).first()).toBeVisible();
   await expectAccessible(page, "alert with evidence open");
   await expect(alert.getByRole("button", {name: "Close alert"})).toBeDisabled();
   await alert.getByLabel("What did you find?").fill("Password spraying from one address; account locked and reset.");
@@ -58,6 +95,7 @@ test("an analyst investigates and closes an alert, and finds it under Closed", a
 test("an analyst records a weakness review without a preselected outcome", async ({page}) => {
   await signIn(page, "analyst", {returnTo: "/vulnerabilities"});
   const finding = page.getByRole("article").filter({hasText: "Outdated OpenSSL package"});
+  await expect(finding.getByText("System: web-01", {exact: true})).toBeVisible();
   await finding.locator("summary", {hasText: "Record a review"}).click();
   for (const radio of await finding.getByRole("radio").all()) await expect(radio).not.toBeChecked();
   await expectAccessible(page, "review form open");
@@ -138,6 +176,8 @@ test("an analyst searches weaknesses and downloads alerts as a spreadsheet file"
   const csv = (await readFile(await file.path())).toString("utf8");
   expect(csv.startsWith("\ufeffRaised (UTC),Severity,Status,Alert,")).toBe(true);
   expect(csv).toContain("Repeated authentication failures");
+  expect(csv.split("\r\n")[0].endsWith(",Alert ID,Systems")).toBe(true);
+  expect(csv).toContain("db-01; web-01");
 });
 
 test("an AI check explains its decision in plain words", async ({page}) => {

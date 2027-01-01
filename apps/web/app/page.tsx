@@ -9,7 +9,7 @@ import {renewEndedSession} from "../lib/session-renewal";
 import {hasAnalystAccess, isWorkspaceRole} from "../lib/nav";
 import {formatUtc, plural} from "../lib/format";
 import {SIGNED_OUT_COOKIE} from "../lib/sign-in";
-import {attentionItems, type AttentionAlert, type AttentionFinding, type AttentionProposal} from "../lib/attention";
+import {attentionItems, nothingOpen, type AttentionAlert, type AttentionFinding, type AttentionProposal, type ReportingStatus} from "../lib/attention";
 
 interface Summary {organization_id: string; organization_name?: string | null; role: string; assets: number; events: number; alerts: number; collectors: number; findings: number; remediation_proposals: number; real_data: boolean; source: string; attention?: Attention}
 
@@ -34,18 +34,24 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
   }
   const data = response.data;
   if (!isWorkspaceRole(data.role)) return <WorkspaceAccess title="Role not recognised" message="Your organization role could not be verified. Ask an organization owner to check your membership."/>;
-  const [alerts, findings, proposals] = await Promise.all([
+  const [alerts, findings, proposals, reporting] = await Promise.all([
     securityWorkQueue<AttentionAlert[]>("/v1/alerts"),
     securityWorkQueue<AttentionFinding[]>("/v1/findings"),
     securityWorkQueue<AttentionProposal[]>("/v1/remediation-proposals"),
+    securityApi<ReportingStatus>("/v1/reporting-status"),
   ]);
-  const queuesLoaded = alerts.ok && findings.ok && proposals.ok;
-  const items = queuesLoaded ? attentionItems({alerts: alerts.data, findings: findings.data, proposals: proposals.data,
-    role: data.role, me: session.user.sub || ""}) : [];
+  const queues = alerts.ok && findings.ok && proposals.ok ? {alerts: alerts.data, findings: findings.data, proposals: proposals.data} : null;
+  const items = attentionItems({...(queues ?? {alerts: [], findings: [], proposals: []}),
+    reporting: reporting.ok ? reporting.data : null, role: data.role, me: session.user.sub || ""});
+  // What could not be checked is said, next to whatever could: it must never read as "all fine".
+  const unchecked = [
+    !queues && "Open work could not be loaded just now. Refresh the page to try again.",
+    !reporting.ok && "Onesa Security could not check just now whether your systems still report. Refresh the page to try again.",
+  ].filter(text => text !== false);
   const firstRun = data.collectors === 0 && data.assets === 0 && data.events === 0 && data.findings === 0;
   const organization = data.organization_name || "your organization";
   const cards = [
-    {name: "Systems reporting", value: data.assets, text: "Systems your collectors have reported", href: "/assets-endpoints"},
+    {name: "Reported systems", value: data.assets, text: "All systems your collectors have reported so far", href: "/assets-endpoints"},
     {name: "Security events", value: data.events, text: "Events received from collectors", href: "/threat-detection"},
     {name: "Alerts", value: data.alerts, text: "Raised by detection rules, open and closed", href: "/security-operations?view=all"},
     {name: "Weaknesses", value: data.findings, text: "Reported by collectors. Not proof of exploitation", href: "/vulnerabilities?view=all"},
@@ -57,12 +63,12 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
     <div className="header-trailing"><span className="data-chip">As of {formatUtc(new Date().toISOString())}</span><a href="/">Refresh</a></div>
     {firstRun ? <GetStarted canReview={hasAnalystAccess(data.role)}/> : <section className="panel" aria-labelledby="attention-heading">
       <div className="panel-heading"><div><h2 id="attention-heading">Where you’re needed</h2><p>Each queue counts up to 100 open items.</p></div></div>
-      {!queuesLoaded ? <p className="info-text">Open work could not be loaded just now. Refresh the page to try again.</p>
-        : items.length ? <ul className="attention-list">{items.map(item => <li key={item.key} className={`attention-item ${item.tone}`}>
+      {items.length > 0 && <ul className="attention-list">{items.map(item => <li key={item.key} className={`attention-item ${item.tone}`}>
           <div><strong>{item.title}</strong><span>{item.detail}</span></div>
           <Link className="attention-link" href={item.href}>{item.action}<span className="visually-hidden">: {item.title}</span></Link>
-        </li>)}</ul>
-        : <p className="info-text">No open work appears in these queues.</p>}
+        </li>)}</ul>}
+      {unchecked.map(text => <p className="info-text" key={text}>{text}</p>)}
+      {reporting.ok && !items.length && !unchecked.length && <p className="info-text">{nothingOpen(reporting.data)}</p>}
     </section>}
     <h2 className="visually-hidden">Totals</h2>
     <div className="stats">{cards.map(card => {

@@ -2,9 +2,10 @@ import {NextRequest, NextResponse} from "next/server";
 import {auth0, identityConfigured} from "../../../../lib/auth0";
 import {securityApi} from "../../../../lib/server-api";
 import {toCsv, type Column} from "../../../../lib/csv";
+import type {SystemRef} from "../../../../lib/systems";
 
-type Alert = {id: string; created_at: string; severity: string; status: string; title: string; subject_ref: string; rule_id: string; assigned_to: string | null; disposition: string | null};
-type Finding = {id: string; last_seen: string; severity: string; status: string; title: string; asset_ref: string; cve_id: string | null; category: string; evidence_ref: string; source: string; verified_by: string | null};
+type Alert = {systems?: SystemRef[]; id: string; created_at: string; severity: string; status: string; title: string; subject_ref: string; rule_id: string; assigned_to: string | null; disposition: string | null};
+type Finding = {asset_label?: string | null; id: string; last_seen: string; severity: string; status: string; title: string; asset_ref: string; cve_id: string | null; category: string; evidence_ref: string; source: string; verified_by: string | null};
 type AuditEntry = {occurred_at: string; action: string; actor_ref: string; target_ref: string};
 
 // Each export is exactly what the API returns to this member (the latest 100); the API decides who may read it.
@@ -13,12 +14,14 @@ const exports = {
     {header: "Raised (UTC)", value: r => r.created_at}, {header: "Severity", value: r => r.severity}, {header: "Status", value: r => r.status},
     {header: "Alert", value: r => r.title}, {header: "Subject", value: r => r.subject_ref}, {header: "Rule", value: r => r.rule_id},
     {header: "Investigator", value: r => r.assigned_to}, {header: "Outcome", value: r => r.disposition}, {header: "Alert ID", value: r => r.id},
+    {header: "Systems", value: r => r.systems?.map(s => s.asset_label || s.asset_ref).join("; ")},
   ] as Column<Alert>[]},
   findings: {path: "/v1/findings", columns: [
     {header: "Last reported (UTC)", value: r => r.last_seen}, {header: "Severity", value: r => r.severity}, {header: "Status", value: r => r.status},
     {header: "Weakness", value: r => r.title}, {header: "System", value: r => r.asset_ref}, {header: "CVE", value: r => r.cve_id},
     {header: "Category", value: r => r.category}, {header: "Evidence", value: r => r.evidence_ref}, {header: "Source", value: r => r.source},
     {header: "Reviewed by", value: r => r.verified_by}, {header: "Weakness ID", value: r => r.id},
+    {header: "System name", value: r => r.asset_label},
   ] as Column<Finding>[]},
   audit: {path: "/v1/audit", columns: [
     {header: "When (UTC)", value: r => r.occurred_at}, {header: "Action", value: r => r.action},

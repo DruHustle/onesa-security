@@ -16,14 +16,19 @@ export function ownDisplayName(user: {name?: unknown; nickname?: unknown} | unde
 }
 
 export function securityApi<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
-  return requestSecurity<T>(path, init, false);
+  return requestSecurity<T>(path, init);
 }
 
 export function securityWorkQueue<T>(path: "/v1/alerts" | "/v1/findings" | "/v1/remediation-proposals"): Promise<ApiResult<T>> {
-  return requestSecurity<T>(path, undefined, true);
+  return requestSecurity<T>(path, undefined, "?include_open=true");
 }
 
-async function requestSecurity<T>(path: string, init: RequestInit | undefined, includeOpen: boolean): Promise<ApiResult<T>> {
+/** The latest systems, plus quiet ones that newer reports would push off the list. */
+export function securitySystems<T>(): Promise<ApiResult<T>> {
+  return requestSecurity<T>("/v1/assets", undefined, "?include_quiet=true");
+}
+
+async function requestSecurity<T>(path: string, init: RequestInit | undefined, query: "" | "?include_open=true" | "?include_quiet=true" = ""): Promise<ApiResult<T>> {
   // Never fetch a URL or tenant ID supplied by a browser. Only known relative API paths.
   if (!/^\/v1\/[a-z0-9/-]+$/.test(path)) return {ok: false, status: 400, error: "Invalid API path"};
   const config = readSecurityApiConfig();
@@ -38,7 +43,7 @@ async function requestSecurity<T>(path: string, init: RequestInit | undefined, i
     return sessionEnded;
   }
   try {
-    const response = await fetch(config.origin + path + (includeOpen ? "?include_open=true" : ""), {
+    const response = await fetch(config.origin + path + query, {
       ...init, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
       headers: {
         "Authorization": `Bearer ${token}`,

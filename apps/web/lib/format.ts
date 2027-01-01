@@ -33,6 +33,13 @@ export function formatWhen(value: string, now: Date = new Date()) {
   return ago ? `${formatUtc(value)} · ${ago}` : formatUtc(value);
 }
 
+/** A length of time in words: "25 hours", "3 days". Empty when it cannot be told. */
+export function timeSpan(from: string, to: string) {
+  const hours = Math.floor((parseUtc(to).valueOf() - parseUtc(from).valueOf()) / 3_600_000);
+  if (!(hours >= 1)) return "";
+  return hours < 48 ? plural(hours, "hour") : plural(Math.floor(hours / 24), "day");
+}
+
 export function plural(count: number, singular: string, pluralForm = singular + "s") {
   return `${count.toLocaleString("en")} ${count === 1 ? singular : pluralForm}`;
 }

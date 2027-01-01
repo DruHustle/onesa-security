@@ -5,8 +5,7 @@ Times are compared with the API's own clock, which also stamped them on arrival.
 """
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, case, func, or_, select
-from sqlalchemy.orm import aliased
+from sqlalchemy import and_, case, func, or_, select, text
 
 from .models import Asset, Collector, Event
 
@@ -15,76 +14,94 @@ ENDING_WITHIN = timedelta(days=2)
 NAMED = 3  # A summary names this many; its count always covers all of them.
 
 
-def systems_with_state(tenant_id: str, at: datetime):
-    """Select (Asset, state), state being "reporting", "quiet", "replaced" or "unwatched".
+def _entries(session, tenant_id: str, at: datetime):
+    """Every system entry with its collector, and every collector that never reported a system.
 
-    A computer that is enrolled again gets a second row with the same code and name. Only the
-    newest of them speaks for it; the others are "replaced". A system is "unwatched" once every
-    collector that reported it was revoked: revoking is how an administrator retires it. A
-    collector that merely ended does not excuse silence.
+    Collectors live for days, so a computer that is enrolled again and again leaves many entries
+    with the same code and name. Only the newest speaks for the computer; older ones are "replaced".
+
+    Revoking is how an administrator retires a computer, and its collector that ends last decides.
+    A computer stays watched while a collector that is not revoked is still valid, ends last or sent
+    the newest report; otherwise it is "unwatched". A collector that merely ended excuses no silence.
+
+    Window functions read the tenant's entries once, however often its computers were enrolled.
     """
-    system = (select(Asset.external_ref, Asset.label, func.max(Asset.last_seen).label("last_report"),
-                     func.min(case((Collector.revoked.is_(True), 1), else_=0)).label("unwatched"))
-              .join(Collector, and_(Collector.tenant_id == Asset.tenant_id, Collector.id == Asset.collector_id))
-              .where(Asset.tenant_id == tenant_id)
-              .group_by(Asset.external_ref, Asset.label).subquery())
-    state = case((Asset.last_seen < system.c.last_report, "replaced"),
-                 (system.c.unwatched == 1, "unwatched"),
-                 (Asset.last_seen < at - QUIET_AFTER, "quiet"),
-                 else_="reporting").label("state")
-    query = (select(Asset, state)
-             .join(system, and_(system.c.external_ref == Asset.external_ref, system.c.label == Asset.label))
-             .where(Asset.tenant_id == tenant_id)
-             .order_by(Asset.last_seen.desc(), Asset.id.desc()))
-    return query, state
+    if session.get_bind().dialect.name == "postgresql":
+        # Until the end of this transaction. Where statistics are missing, PostgreSQL expects a few
+        # rows and compares every entry with every collector: seconds instead of milliseconds.
+        session.execute(text("SET LOCAL enable_nestloop = off"))
+    computer = (Asset.external_ref, Asset.label)
+    kept = Collector.revoked.is_(False)
+    kept_end = func.max(case((kept, Collector.expires_at))).over(partition_by=computer)
+    watched = or_(kept_end > at,
+                  kept_end == func.max(Collector.expires_at).over(partition_by=computer),
+                  func.max(case((kept, Asset.last_seen))).over(partition_by=computer)
+                  == func.max(Asset.last_seen).over(partition_by=computer))
+    place = func.row_number().over(partition_by=computer, order_by=(Asset.last_seen.desc(), Asset.id.desc()))
+    return (select(Asset.id, Asset.label, Asset.category, Asset.os_family, Asset.external_ref, Asset.last_seen,
+                   case((place > 1, "replaced"),
+                        (watched, case((Asset.last_seen < at - QUIET_AFTER, "quiet"), else_="reporting")),
+                        else_="unwatched").label("state"),
+                   Collector.id.label("collector_id"), Collector.name, Collector.expires_at,
+                   # Only the last of a computer's collectors needs a person; the others were replaced.
+                   case((and_(kept, or_(Asset.id.is_(None), and_(watched, Collector.expires_at == kept_end))), 1),
+                        else_=0).label("needed"))
+            .select_from(Collector)
+            .outerjoin(Asset, and_(Asset.tenant_id == Collector.tenant_id, Asset.collector_id == Collector.id))
+            .where(Collector.tenant_id == tenant_id).subquery())
 
 
-def named_summary(count: int, latest: list):
-    # A report can arrive between counting and naming; never count what can no longer be named.
-    return {"count": max(count, len(latest)) if latest else 0, "latest": latest}
+def _first_of_each(session, rows, group, *order):
+    """The first few rows of each group, and the size of each group, from one result."""
+    ranked = select(rows, func.count().over(partition_by=group).label("total"),
+                    func.row_number().over(partition_by=group, order_by=order).label("place")).subquery()
+    return session.execute(select(ranked).where(ranked.c.place <= NAMED).order_by(ranked.c.place)).all()
+
+
+def _summary(rows, describe):
+    return {"count": rows[0].total if rows else 0, "latest": [describe(row) for row in rows]}
+
+
+def systems_with_state(session, tenant_id: str, at: datetime):
+    """Select every system entry, newest first; "state" is reporting, quiet, replaced or unwatched."""
+    entry = _entries(session, tenant_id, at).c
+    return (select(entry.id, entry.label, entry.category, entry.os_family, entry.external_ref, entry.last_seen,
+                   entry.state)
+            .where(entry.id.is_not(None)).order_by(entry.last_seen.desc(), entry.id.desc()))
 
 
 def reporting_summary(session, tenant_id: str, at: datetime):
-    """How many systems reported lately, and which ones have gone quiet."""
-    query, state = systems_with_state(tenant_id, at)
-    rows = query.with_only_columns(Asset.id, state).order_by(None).subquery()
-    counts = dict(session.execute(select(rows.c.state, func.count()).group_by(rows.c.state)).all())
-    quiet = session.scalars(query.where(state == "quiet").limit(NAMED)).all()
-    return {"systems_reporting": counts.get("reporting", 0),
-            "quiet_systems": named_summary(counts.get("quiet", 0), [
-                {"asset_ref": a.external_ref, "asset_label": a.label, "last_seen": a.last_seen} for a in quiet])}
+    """How many systems are known and how many reported lately, and which ones have gone quiet."""
+    query = systems_with_state(session, tenant_id, at).order_by(None)
+    systems = query.where(query.selected_columns.state != "replaced").subquery()
+    rows = _first_of_each(session, systems, systems.c.state, systems.c.last_seen.desc(), systems.c.id.desc())
+    counts = {row.state: row.total for row in rows}
+    return {"systems": sum(counts.values()), "systems_reporting": counts.get("reporting", 0),
+            "quiet_systems": _summary([row for row in rows if row.state == "quiet"], lambda row: {
+                "asset_ref": row.external_ref, "asset_label": row.label, "last_seen": row.last_seen})}
 
 
 def ending_collectors(session, tenant_id: str, at: datetime):
     """Collectors that ended, or end within two days, and still need a person.
 
-    Revoked ones are retired. One is replaced, and left out, when a collector that ends later and
-    is not revoked has reported every one of its systems.
+    Left out are revoked collectors, and those whose systems were all retired or taken over by a
+    collector that ends later and is not revoked.
     """
-    other, other_asset = aliased(Collector), aliased(Asset)
-    own = and_(Asset.tenant_id == tenant_id, Asset.collector_id == Collector.id)
-    taken_over = (select(other_asset.id)
-                  .join(other, and_(other.tenant_id == other_asset.tenant_id, other.id == other_asset.collector_id))
-                  .where(other_asset.tenant_id == tenant_id, other_asset.external_ref == Asset.external_ref,
-                         other_asset.label == Asset.label, other.revoked.is_(False),
-                         other.expires_at > Collector.expires_at)
-                  .correlate(Asset, Collector).exists())
-    any_system = select(Asset.id).where(own).correlate(Collector).exists()
-    still_needed = select(Asset.id).where(own, ~taken_over).correlate(Collector).exists()
-    last_report = select(func.max(Asset.last_seen)).where(own).correlate(Collector).scalar_subquery()
-    due = (select(Collector, last_report.label("last_report"))
-           .where(Collector.tenant_id == tenant_id, Collector.revoked.is_(False), or_(~any_system, still_needed)))
+    entry = _entries(session, tenant_id, at).c
+    due = (select(entry.collector_id, entry.name, entry.expires_at, func.max(entry.last_seen).label("last_report"),
+                  (entry.expires_at <= at).label("ended"))
+           .where(entry.expires_at <= at + ENDING_WITHIN)
+           .group_by(entry.collector_id, entry.name, entry.expires_at)
+           .having(func.max(entry.needed) == 1).subquery())
+    # The latest to have ended first, but the next to end first.
+    rows = _first_of_each(session, due, due.c.ended, case((due.c.ended, due.c.expires_at)).desc(),
+                          due.c.expires_at, due.c.collector_id)
 
-    def summary(condition, order):
-        query = due.where(condition)
-        count = session.scalar(select(func.count()).select_from(query.with_only_columns(Collector.id).subquery()))
-        latest = session.execute(query.order_by(order, Collector.id).limit(NAMED)).all()
-        return named_summary(count, [{"id": c.id, "name": c.name, "expires_at": c.expires_at,
-                                      "last_report": reported} for c, reported in latest])
+    def summary(ended):
+        return _summary([row for row in rows if bool(row.ended) is ended], lambda row: {
+            "id": row.collector_id, "name": row.name, "expires_at": row.expires_at, "last_report": row.last_report})
 
-    return {"ended": summary(Collector.expires_at <= at, Collector.expires_at.desc()),
-            "ending": summary(and_(Collector.expires_at > at, Collector.expires_at <= at + ENDING_WITHIN),
-                              Collector.expires_at)}
+    return {"ended": summary(True), "ending": summary(False)}
 
 
 def system_names(session, tenant_id: str, rows):

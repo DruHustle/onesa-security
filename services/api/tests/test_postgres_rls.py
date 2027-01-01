@@ -117,7 +117,8 @@ def test_postgres_reporting_queries_run_as_the_runtime_role_and_stay_in_one_tena
             seen = reporting_summary(db, tenant_a, at)
             assert seen["systems_reporting"] == 1 and seen["quiet_systems"]["count"] == 1
             assert seen["quiet_systems"]["latest"][0]["asset_label"] == "web-1"
-            assert [state for _, state in db.execute(systems_with_state(tenant_a, at)[0])] == ["reporting", "quiet"]
+            assert seen["systems"] == 2
+            assert [system.state for system in db.execute(systems_with_state(db, tenant_a, at))] == ["reporting", "quiet"]
             collectors = ending_collectors(db, tenant_a, at)
             assert [c["name"] for c in collectors["ended"]["latest"]] == ["Ended"]
             assert [c["name"] for c in collectors["ending"]["latest"]] == ["Ends soon"]
@@ -126,7 +127,7 @@ def test_postgres_reporting_queries_run_as_the_runtime_role_and_stay_in_one_tena
             # Even a query that asks for tenant A by name finds nothing in tenant B's context.
             tenant_context(db, tenant_b)
             hidden = reporting_summary(db, tenant_a, at)
-            assert hidden == {"systems_reporting": 0, "quiet_systems": {"count": 0, "latest": []}}
+            assert hidden == {"systems": 0, "systems_reporting": 0, "quiet_systems": {"count": 0, "latest": []}}
             assert ending_collectors(db, tenant_a, at)["ended"]["count"] == 0
             assert systems_behind(db, tenant_a, [alert])[alert.id]["systems"] == []
             db.rollback()

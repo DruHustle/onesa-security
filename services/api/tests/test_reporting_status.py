@@ -50,6 +50,14 @@ def states(client, headers):
     return [(a["label"], a["state"]) for a in client.get("/v1/assets", headers=headers).json()]
 
 
+def revoke(client, headers, collector_id):
+    assert client.post(f"/v1/collectors/{collector_id}/revoke", headers=headers).status_code == 200
+
+
+def names(summary):
+    return [collector["name"] for collector in summary["latest"]]
+
+
 def test_a_system_is_quiet_after_more_than_a_day(harness):
     client, auth, _, org_b = harness
     assert status(client, auth())["quiet_systems"] == {"count": 0, "latest": []}
@@ -94,12 +102,11 @@ def test_events_and_weaknesses_also_prove_that_a_system_reports(harness):
 
 def test_many_quiet_systems_are_counted_but_only_three_are_named(harness):
     client, auth, _, _ = harness
-    names = [f"web-{i}" for i in range(5)]
     collector, _ = enroll(client, auth(), "Web servers",
-                          *({**WEB, "external_ref": "linux-" + n, "label": n} for n in names))
+                          *({**WEB, "external_ref": f"linux-web{i}", "label": f"web-{i}"} for i in range(5)))
     age(client, collector, silent=timedelta(days=2))
-    quiet = status(client, auth())["quiet_systems"]
-    assert quiet["count"] == 5 and len(quiet["latest"]) == 3
+    seen = status(client, auth())
+    assert seen["quiet_systems"]["count"] == seen["systems"] == 5 and len(seen["quiet_systems"]["latest"]) == 3
 
 
 def test_revoking_retires_a_system_but_an_ended_collector_does_not(harness):
@@ -109,10 +116,11 @@ def test_revoking_retires_a_system_but_an_ended_collector_does_not(harness):
     seen = status(client, auth())
     assert seen["quiet_systems"]["count"] == 1 and seen["collectors"]["ended"]["count"] == 1
 
-    assert client.post(f"/v1/collectors/{collector}/revoke", headers=auth()).status_code == 200
+    revoke(client, auth(), collector)
     seen = status(client, auth())
     assert seen["quiet_systems"]["count"] == seen["systems_reporting"] == 0
     assert seen["collectors"]["ended"]["count"] == 0
+    assert seen["systems"] == 1, "a retired system is still one that reported"
     assert states(client, auth()) == [("web-1", "unwatched")]
 
 
@@ -128,13 +136,78 @@ def test_a_computer_enrolled_again_is_one_system(harness):
 
     # If the newer collector falls silent too, that is one quiet system, not two.
     age(client, new, silent=timedelta(days=2))
-    assert status(client, auth())["quiet_systems"]["count"] == 1
-    # Revoking only the newer one leaves a collector that should still watch this system.
-    client.post(f"/v1/collectors/{new}/revoke", headers=auth())
     seen = status(client, auth())
-    assert seen["quiet_systems"]["count"] == 1 and seen["collectors"]["ended"]["latest"][0]["name"] == "Web servers 2026"
-    client.post(f"/v1/collectors/{old}/revoke", headers=auth())
-    assert status(client, auth())["quiet_systems"]["count"] == 0
+    assert seen["quiet_systems"]["count"] == seen["systems"] == 1
+
+
+def weekly(client, headers, weeks):
+    """One computer whose collector was renewed every week; the last one ended a day ago. Oldest first."""
+    collectors = []
+    for ago in reversed(range(weeks)):
+        collector, as_collector = enroll(client, headers, f"Week {weeks - ago}", WEB)
+        age(client, collector, silent=timedelta(days=1 + 7 * ago, hours=1), ends_in=-timedelta(days=1 + 7 * ago))
+        collectors.append(collector)
+    return collectors
+
+
+def test_one_revoke_retires_a_computer_that_was_renewed_every_week(harness):
+    client, auth, _, _ = harness
+    collectors = weekly(client, auth(), 5)
+    seen = status(client, auth())
+    assert seen["systems"] == seen["quiet_systems"]["count"] == 1
+    assert seen["collectors"]["ended"]["count"] == 1 and names(seen["collectors"]["ended"]) == ["Week 5"]
+
+    # An older collector was replaced, so revoking it retires nothing.
+    revoke(client, auth(), collectors[1])
+    seen = status(client, auth())
+    assert seen["quiet_systems"]["count"] == 1 and names(seen["collectors"]["ended"]) == ["Week 5"]
+
+    revoke(client, auth(), collectors[4])
+    seen = status(client, auth())
+    assert seen["quiet_systems"]["count"] == 0
+    assert seen["collectors"]["ended"] == {"count": 0, "latest": []}, "no older collector comes back"
+    assert states(client, auth()) == [("web-1", "unwatched")] + [("web-1", "replaced")] * 4
+
+    # Enrolled again, it is watched again.
+    again, _ = enroll(client, auth(), "Back in use", WEB)
+    assert states(client, auth())[0] == ("web-1", "reporting")
+    age(client, again, silent=timedelta(days=2), ends_in=timedelta(hours=-1))
+    seen = status(client, auth())
+    assert seen["quiet_systems"]["count"] == 1 and names(seen["collectors"]["ended"]) == ["Back in use"]
+
+
+def test_revoking_hides_no_silence_while_another_collector_still_watches(harness):
+    client, auth, _, _ = harness
+    old, _ = enroll(client, auth(), "Older", WEB)
+    new, _ = enroll(client, auth(), "Newer", WEB)
+    age(client, old, silent=timedelta(days=3), ends_in=timedelta(hours=30))
+    age(client, new, silent=timedelta(days=2), ends_in=timedelta(days=5))
+    revoke(client, auth(), new)
+    seen = status(client, auth())
+    assert seen["quiet_systems"]["count"] == 1 and names(seen["collectors"]["ending"]) == ["Older"]
+    # When the older one has ended as well, the collector that ends last decides, and it is revoked.
+    age(client, old, ends_in=timedelta(hours=-1))
+    seen = status(client, auth())
+    assert seen["quiet_systems"]["count"] == seen["collectors"]["ended"]["count"] == 0
+
+
+def test_revoking_a_leaked_credential_does_not_excuse_the_collector_that_took_over(harness):
+    client, auth, _, _ = harness
+    leaked, _ = enroll(client, auth(), "Leaked", WEB)
+    revoke(client, auth(), leaked)
+    # Its replacement was valid for a shorter time, but it sent the newest reports before it ended.
+    after, _ = enroll(client, auth(), "Replacement", WEB)
+    age(client, leaked, silent=timedelta(days=4), ends_in=timedelta(days=3))
+    age(client, after, silent=timedelta(days=2), ends_in=timedelta(days=-2))
+    seen = status(client, auth())
+    assert seen["quiet_systems"]["count"] == 1 and names(seen["collectors"]["ended"]) == ["Replacement"]
+    # Nor does the revoked one excuse a collector that ends last, even if that one reported less.
+    age(client, after, silent=timedelta(days=5), ends_in=timedelta(days=-2))
+    age(client, leaked, ends_in=timedelta(days=-3))
+    assert status(client, auth())["quiet_systems"]["count"] == 1
+    revoke(client, auth(), after)
+    seen = status(client, auth())
+    assert seen["quiet_systems"]["count"] == seen["collectors"]["ended"]["count"] == 0
 
 
 def test_a_copied_computer_cannot_hide_a_silent_one(harness):
@@ -145,6 +218,7 @@ def test_a_copied_computer_cannot_hide_a_silent_one(harness):
     age(client, silent, silent=timedelta(days=2))
     seen = status(client, auth())
     assert [s["asset_label"] for s in seen["quiet_systems"]["latest"]] == ["web-1"] and seen["systems_reporting"] == 1
+    assert seen["systems"] == 2
 
 
 def test_only_administrators_are_told_about_ending_collectors(harness):
@@ -152,10 +226,12 @@ def test_only_administrators_are_told_about_ending_collectors(harness):
     ended, _ = enroll(client, auth(), "Ended", WEB)
     soon, _ = enroll(client, auth(), "Ends soon", {**WEB, "external_ref": "linux-web2", "label": "web-2"})
     unused, _ = enroll(client, auth(), "Never used")
+    long_ago, _ = enroll(client, auth(), "Ended long ago")
     enroll(client, auth(), "Fresh", {**WEB, "external_ref": "linux-web3", "label": "web-3"})
     revoked, _ = enroll(client, auth(), "Revoked")
     client.post(f"/v1/collectors/{revoked}/revoke", headers=auth())
     enroll(client, auth("owner-B", org_b), "Other organization")
+    age(client, long_ago, ends_in=timedelta(days=-9))
     age(client, ended, ends_in=timedelta(minutes=-1))
     age(client, soon, ends_in=timedelta(hours=47))
     age(client, unused, ends_in=timedelta(hours=1))
@@ -163,9 +239,9 @@ def test_only_administrators_are_told_about_ending_collectors(harness):
 
     # Reading needs the role, not a fresh factor, as in the collector list.
     seen = status(client, auth(mfa_age=3600))["collectors"]
-    assert [(c["name"], c["last_report"] is None) for c in seen["ended"]["latest"]] == [("Ended", False)]
+    assert [(c["name"], c["last_report"] is None) for c in seen["ended"]["latest"]] == [("Ended", False), ("Ended long ago", True)]
     assert [(c["name"], c["last_report"] is None) for c in seen["ending"]["latest"]] == [("Never used", True), ("Ends soon", False)]
-    assert seen["ended"]["count"] == 1 and seen["ending"]["count"] == 2
+    assert seen["ended"]["count"] == seen["ending"]["count"] == 2
     for member in ("viewer-A", "analyst-A"):
         response = client.get("/v1/reporting-status", headers=auth(member))
         assert response.json()["collectors"] is None and "Ends soon" not in response.text
@@ -198,6 +274,12 @@ def test_the_same_computer_in_two_organizations_stays_separate(harness):
     assert other["quiet_systems"]["count"] == 0 and other["systems_reporting"] == 1
     assert other["collectors"]["ended"]["count"] == other["collectors"]["ending"]["count"] == 0
     assert states(client, auth("owner-B", org_b)) == [("web-1", "reporting")]
+    assert seen["systems"] == other["systems"] == 1
+
+    # Their revoke, of a collector that ends later than ours, does not retire our system.
+    revoke(client, auth("owner-B", org_b), theirs)
+    assert states(client, auth()) == [("web-1", "quiet")]
+    assert names(status(client, auth())["collectors"]["ended"]) == ["Ours"]
 
 
 def test_the_systems_list_can_add_quiet_systems_that_newer_reports_hide(harness):

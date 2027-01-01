@@ -187,14 +187,14 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
 
     @app.get("/v1/assets")
     def assets(include_quiet: bool = False, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
-        query, state = systems_with_state(p.tenant_id, now())
+        query = systems_with_state(db, p.tenant_id, now())
         data = db.execute(query.limit(100)).all()
         if include_quiet and len(data) == 100:
             # The newest 100 are exactly the ones that still report, so add the quiet ones they hide.
-            visible = {a.id for a, _ in data}
-            data += [row for row in db.execute(query.where(state == "quiet").limit(100)) if row[0].id not in visible]
-        return [{"id": a.id, "label": a.label, "category": a.category, "os_family": a.os_family,
-                 "external_ref": a.external_ref, "last_seen": a.last_seen, "state": reported} for a, reported in data]
+            visible = {row.id for row in data}
+            quiet = query.where(query.selected_columns.state == "quiet").limit(100)
+            data += [row for row in db.execute(quiet) if row.id not in visible]
+        return [dict(row._mapping) for row in data]
 
     @app.get("/v1/events")
     def events(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):

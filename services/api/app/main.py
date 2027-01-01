@@ -19,6 +19,7 @@ from .ingress import SUBJECT_KEY, VERIFIED_KEY, CollectorIngressAssertion, load_
 from .guardrails import inspect_text, sanitize_model_output, inspect_with_budget
 from .models import Alert, Asset, AuditEntry, Collector, Event, GuardrailPolicy, Finding, MemberProfile, Membership, Organization, RemediationProposal, AgentTraceSpan, now
 from .schemas import AlertChange, AssetInput, ChatRequest, CollectorRegistration, EventInput, InspectRequest, PolicyUpdate, FindingInput, FindingResolution, RemediationRequest, RemediationDecision, AgentSpanInput
+from .systems import ending_collectors, reporting_summary, systems_with_state
 
 
 def clean_display_name(encoded: str | None) -> str | None:
@@ -175,12 +176,25 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
                 "assets": count(Asset), "events": count(Event), "alerts": count(Alert),
                 "collectors": count(Collector), "findings": count(Finding), "remediation_proposals": count(RemediationProposal), "source": "Authorized Onesa Security collectors only"}
 
+    @app.get("/v1/reporting-status")
+    def reporting_status(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+        # Silence must never look like "all fine". Every member may see which systems went quiet;
+        # only administrators may see collectors, as in the collector list.
+        at = now()
+        return {"checked_at": at, **reporting_summary(db, p.tenant_id, at),
+                "collectors": ending_collectors(db, p.tenant_id, at)
+                if ROLE_RANK[p.role] >= ROLE_RANK["admin"] else None}
+
     @app.get("/v1/assets")
-    def assets(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
-        data = db.scalars(select(Asset).where(Asset.tenant_id == p.tenant_id)
-                          .order_by(Asset.last_seen.desc()).limit(100)).all()
+    def assets(include_quiet: bool = False, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+        query, state = systems_with_state(p.tenant_id, now())
+        data = db.execute(query.limit(100)).all()
+        if include_quiet and len(data) == 100:
+            # The newest 100 are exactly the ones that still report, so add the quiet ones they hide.
+            visible = {a.id for a, _ in data}
+            data += [row for row in db.execute(query.where(state == "quiet").limit(100)) if row[0].id not in visible]
         return [{"id": a.id, "label": a.label, "category": a.category, "os_family": a.os_family,
-                 "external_ref": a.external_ref, "last_seen": a.last_seen} for a in data]
+                 "external_ref": a.external_ref, "last_seen": a.last_seen, "state": reported} for a, reported in data]
 
     @app.get("/v1/events")
     def events(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
@@ -337,6 +351,10 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
             if existing is None:
                 raise HTTPException(409, "Event registration conflict") from None
             return {"event_id": existing.id, "created": False, "alert_id": None}
+        if payload.asset_ref:
+            # An event proves that its system still reports, also between two inventory reports.
+            db.execute(update(Asset).where(Asset.tenant_id == c.tenant_id, Asset.collector_id == c.id,
+                                           Asset.external_ref == payload.asset_ref).values(last_seen=now()))
         a = evaluate_event(db, event)
         db.commit()
         return {"event_id": event.id, "created": True, "alert_id": a.id if a else None}
@@ -359,6 +377,7 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
                             Asset.collector_id == c.id, Asset.external_ref == payload.asset_ref))
         if asset is None:
             raise HTTPException(422, "Finding must reference a reported asset for this collector")
+        asset.last_seen = now()
         key = (Finding.tenant_id == c.tenant_id, Finding.collector_id == c.id,
                Finding.external_id == payload.external_id)
         existing = db.scalar(select(Finding).where(*key))

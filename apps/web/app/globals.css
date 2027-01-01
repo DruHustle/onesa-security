@@ -384,10 +384,19 @@ button.toast-close { margin-left: auto; background: transparent; color: inherit;
       linear-gradient(90deg, color-mix(in srgb, var(--opening-ink) 84%, transparent), color-mix(in srgb, var(--opening-ink) 70%, transparent) 42%, transparent 62%);
   }
 }
+/* On a phone held sideways the headline is one long line and the copy reaches the key, so the fade goes further. */
+@media (min-width: 48rem) and (max-width: 63.99rem) and (max-height: 30rem) {
+  .opening::before {
+    background:
+      linear-gradient(color-mix(in srgb, var(--opening-ink) 78%, transparent), color-mix(in srgb, var(--opening-ink) 52%, transparent) 5rem, transparent 10rem),
+      linear-gradient(90deg, color-mix(in srgb, var(--opening-ink) 84%, transparent), color-mix(in srgb, var(--opening-ink) 76%, transparent) 52%, transparent 66%);
+  }
+}
 @media (max-width: 47.99rem) {
+  /* The top shade is never shorter than the bar, which grows with the reader's text size. */
   .opening .opening-art::after {
     background:
-      linear-gradient(color-mix(in srgb, var(--opening-ink) 86%, transparent), color-mix(in srgb, var(--opening-ink) 48%, transparent) 17%, transparent 32%),
+      linear-gradient(color-mix(in srgb, var(--opening-ink) 86%, transparent), color-mix(in srgb, var(--opening-ink) 48%, transparent) max(17%, 4.5rem), transparent max(32%, 9rem)),
       linear-gradient(transparent 62%, var(--opening-ink) 98%);
   }
   .opening .opening-bar { column-gap: .75rem; }

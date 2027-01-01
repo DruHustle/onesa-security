@@ -39,7 +39,7 @@
   --avatar: #254359;
   --avatar-text: #e8fdf4;
   --shadow: 0 12px 48px rgba(0, 0, 0, .16);
-  /* The ink behind the artwork: the same in both colour schemes. */
+  /* The ink behind the picture: the same in both colour schemes. */
   --ink: #07121d;
 }
 
@@ -131,7 +131,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .sidebar, .welcome, .status-page { container-type: inline-size; }
 .sidebar > .lockup { --lockup-size: min(1.6rem, 13cqi); margin: 0 9px 20px; }
 .opening .lockup, .status-art .lockup { --lockup-size: min(1.85rem, 12cqi); }
-/* On the artwork the lockup always uses its dark-scheme colours. */
+/* On the picture the lockup always uses its dark-scheme colours. */
 .opening, .status-art { --text: #f4faf9; --brand-product: #a8ecd8; }
 
 /* Shell */
@@ -365,20 +365,31 @@ button.toast-close { margin-left: auto; background: transparent; color: inherit;
   --opening-text: #f4faf9;
   --opening-soft: #d3e4e4;
 }
-/* Keep the copy clear of the bright ring in every window: beside it on wide screens, on a dark fade on phones. */
+/* Keep the copy clear of the rack in every window: beside it on wide screens, on a dark fade on phones.
+   The picture is dark by itself, so these fades are lighter than the shared ones and it stays clear. */
 @media (min-width: 48rem) {
+  .opening::before {
+    background:
+      linear-gradient(color-mix(in srgb, var(--opening-ink) 78%, transparent), color-mix(in srgb, var(--opening-ink) 52%, transparent) 5rem, transparent 10rem),
+      linear-gradient(90deg, color-mix(in srgb, var(--opening-ink) 74%, transparent), color-mix(in srgb, var(--opening-ink) 48%, transparent) 34%, transparent 56%);
+  }
   .opening .opening-copy > p { max-width: min(30rem, 42vw); }
   .opening .opening-actions { max-width: 46vw; }
 }
 @media (min-width: 48rem) and (max-width: 63.99rem) {
-  .opening .opening-art img { object-position: 58% 50%; }
+  .opening .opening-art img { object-position: 78% 50%; }
   .opening::before {
     background:
-      linear-gradient(color-mix(in srgb, var(--opening-ink) 80%, transparent), color-mix(in srgb, var(--opening-ink) 45%, transparent) 5rem, transparent 11rem),
-      linear-gradient(90deg, color-mix(in srgb, var(--opening-ink) 90%, transparent), color-mix(in srgb, var(--opening-ink) 78%, transparent) 48%, transparent 82%);
+      linear-gradient(color-mix(in srgb, var(--opening-ink) 78%, transparent), color-mix(in srgb, var(--opening-ink) 52%, transparent) 5rem, transparent 10rem),
+      linear-gradient(90deg, color-mix(in srgb, var(--opening-ink) 84%, transparent), color-mix(in srgb, var(--opening-ink) 70%, transparent) 42%, transparent 62%);
   }
 }
 @media (max-width: 47.99rem) {
+  .opening .opening-art::after {
+    background:
+      linear-gradient(color-mix(in srgb, var(--opening-ink) 86%, transparent), color-mix(in srgb, var(--opening-ink) 48%, transparent) 17%, transparent 32%),
+      linear-gradient(transparent 62%, var(--opening-ink) 98%);
+  }
   .opening .opening-bar { column-gap: .75rem; }
   .opening .opening-copy { position: relative; }
   .opening .opening-copy::before {
@@ -386,7 +397,7 @@ button.toast-close { margin-left: auto; background: transparent; color: inherit;
     background: linear-gradient(transparent, color-mix(in srgb, var(--opening-ink) 62%, transparent) 3.75rem, color-mix(in srgb, var(--opening-ink) 86%, transparent) 8rem);
   }
 }
-/* With large text on a small screen the link wraps under the logo, on top of the ring. */
+/* With large text on a small screen the link wraps under the logo, on top of the rack. */
 @container (max-width: 19em) {
   .opening .opening-bar > a { margin-inline: -.75rem; padding-inline: .75rem; border-radius: 999px; background: color-mix(in srgb, var(--opening-ink) 76%, transparent); }
 }
@@ -420,9 +431,10 @@ ul.welcome-features { display: grid; grid-template-columns: repeat(auto-fit, min
 .welcome-body .site-links { margin-top: 1.5rem; padding-top: .75rem; border-top: 1px solid var(--line); font-size: .9375rem; }
 .welcome-body .site-links a { min-height: 2.75rem; }
 
-/* Status pages (no access, not found, error): a quiet strip of the artwork beside the explanation. */
+/* Status pages (no access, not found, error): a quiet strip of the picture beside the explanation. Its size
+   and place follow the window, so the strip (40vw) ends on the mesh of the door: no lamps, open rack or key. */
 .status-page { min-height: 100vh; min-height: 100svh; display: grid; grid-template-columns: minmax(18rem, 2fr) 3fr; }
-.status-art { padding: clamp(1.5rem, 3vw, 2.5rem) clamp(1.25rem, 3vw, 2.5rem); color: var(--text); background: linear-gradient(rgba(7, 18, 29, .88), rgba(7, 18, 29, 0) 11rem), var(--ink) url("../assets/opening/security-1440.webp") 14% 50% / cover no-repeat; }
+.status-art { padding: clamp(1.5rem, 3vw, 2.5rem) clamp(1.25rem, 3vw, 2.5rem); color: var(--text); background: linear-gradient(rgba(7, 18, 29, .88), rgba(7, 18, 29, 0) 11rem), var(--ink) url("../assets/opening/security-rack-1536.webp") min(0px, 40vw - 75.5svh) 100% / auto max(112%, 59.5vw) no-repeat; }
 .status-copy { align-self: center; max-width: 46rem; padding: clamp(2rem, 6vw, 5rem) clamp(1.25rem, 6vw, 5rem); }
 .status-copy h1 { font-size: clamp(2.125rem, 1.5rem + 2.4vw, 3.25rem); line-height: 1.06; letter-spacing: -.035em; margin: 0 0 1rem; text-wrap: balance; }
 .status-copy p { color: var(--muted); font-size: 1.125rem; margin: 0; }
@@ -487,7 +499,7 @@ ul.welcome-features { display: grid; grid-template-columns: repeat(auto-fit, min
 
   .status-page { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .status-art { padding: 1.25rem 1.25rem 4.5rem; }
-  .status-art { background-size: auto, 300% auto; background-position: 0 0, 14% 40%; }
+  .status-art { background-size: auto, 230% auto; background-position: 0 0, 0 34%; }
   .status-copy { align-self: start; padding-inline: 1.25rem; }
   .status-actions > * { flex: 1 1 100%; justify-content: center; }
 }

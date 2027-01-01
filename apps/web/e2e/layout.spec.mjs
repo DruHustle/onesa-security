@@ -22,7 +22,7 @@ test("sign-in is in the first view on every phone size, also below a notice", as
 });
 
 test("the opening shows one picture, sized for the screen, and stands still on request", async ({browser}) => {
-  for (const [viewport, file] of [[phone, /security-portrait/], [{width: 1280, height: 800}, /security-1440/]]) {
+  for (const [viewport, file] of [[phone, /security-rack-upright/], [{width: 1280, height: 800}, /security-rack-1536/]]) {
     const context = await browser.newContext({viewport, reducedMotion: "reduce"});
     const page = await context.newPage();
     const pictures = new Set();

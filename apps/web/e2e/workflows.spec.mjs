@@ -19,9 +19,14 @@ test("an analyst sees what needs attention and goes straight to it", async ({pag
   await expect(page.getByText("3 alerts need action", {exact: true})).toBeVisible();
   await expect(page.getByText("4 weaknesses to review", {exact: true})).toBeVisible();
   await expect(page.getByRole("link", {name: "7 waiting for you: open the overview"})).toBeVisible();
-  await page.getByRole("link", {name: /Reported systems/}).click();
+  // warehouse-02 was added again every week: three entries, but one computer.
+  await page.getByRole("link", {name: /^Reported systems\s*4\s*All systems/}).click();
   await expect(page).toHaveURL(/\/assets-endpoints$/);
   await expect(page.getByText("finance-07").first()).toBeVisible();
+  await expect(page.getByRole("row").filter({hasText: "warehouse-02"})).toHaveCount(3);
+  await expect(page.getByText("4 systems", {exact: true})).toBeVisible();
+  await page.goto("/assets-endpoints?q=warehouse");
+  await expect(page.getByText("1 of 4 systems", {exact: true})).toBeVisible();
 });
 
 test("everyone is told that a system went quiet, and only administrators that its collector ended", async ({browser}) => {
@@ -31,7 +36,7 @@ test("everyone is told that a system went quiet, and only administrators that it
     await signIn(page, user, {mfa});
     const quiet = page.getByRole("listitem").filter({hasText: "warehouse-02 has not reported for 3 days"});
     await expect(quiet).toContainText(/Last report \d{1,2} \w+ \d{4}, \d{2}:\d{2} UTC\./);
-    await expect(page.getByText("Warehouse collector")).toHaveCount(0);
+    await expect(page.getByText(/Warehouse(,| collector)/)).toHaveCount(0);
     await quiet.getByRole("link", {name: /^View system.*warehouse-02 has not reported for 3 days$/}).click();
     await expect(page).toHaveURL(/\/assets-endpoints$/);
     // Quiet systems come first, and no other system carries the mark.
@@ -41,7 +46,7 @@ test("everyone is told that a system went quiet, and only administrators that it
   }
 });
 
-test("an admin retires an ended collector, and the overview stops mentioning it", async ({page}) => {
+test("an admin retires a system with one revoke, and the overview stops mentioning it", async ({page}) => {
   await signIn(page, "admin");
   await expect(page.getByText("warehouse-02 has not reported for 3 days", {exact: true})).toBeVisible();
   await page.getByRole("link", {name: /^Open Integrations.*“Warehouse collector” has ended$/}).click();
@@ -49,14 +54,14 @@ test("an admin retires an ended collector, and the overview stops mentioning it"
   const ended = page.getByRole("listitem").filter({hasText: "Warehouse collector"});
   await expect(ended).toContainText("Expired");
   await ended.getByRole("button", {name: "Revoke"}).click();
-  await expect(ended).toContainText("It has already ended. Revoke it if you no longer watch its systems");
+  await expect(ended).toContainText("It has already ended. The overview stops mentioning a system once its newest collector is revoked");
   await ended.getByRole("button", {name: "Revoke now"}).click();
   await expect(announcement(page)).toContainText("Collector “Warehouse collector” revoked.");
   await page.goto("/");
   await expect(page.getByText("3 alerts need action", {exact: true})).toBeVisible();
   await expect(page.getByText(/warehouse/i)).toHaveCount(0);
   await page.goto("/assets-endpoints");
-  await expect(page.getByRole("row").filter({hasText: "warehouse-02"})).toContainText("No longer watched");
+  await expect(page.getByRole("row").filter({hasText: "warehouse-02"})).toContainText(["No longer watched", "Older entry", "Older entry"]);
 });
 
 test("empty history tabs distinguish active work from an empty workspace", async ({page}) => {

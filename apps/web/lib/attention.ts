@@ -10,7 +10,7 @@ type Summary<T> = {count: number; latest: T[]};
 type EndingCollector = {id: string; name: string; expires_at: string; last_report: string | null};
 /** The API compares every time with its own clock, which also stamped the reports; checked_at is that clock. */
 export type ReportingStatus = {
-  checked_at: string; systems_reporting: number;
+  checked_at: string; systems: number; systems_reporting: number;
   quiet_systems: Summary<{asset_ref: string; asset_label: string; last_seen: string}>;
   collectors: {ended: Summary<EndingCollector>; ending: Summary<EndingCollector>} | null;
 };

@@ -5,7 +5,7 @@ import {auth0, identityConfigured} from "../../lib/auth0";
 import {actorLabel, auditActionLabel, eventTypeLabel, formatUtc, formatWhen, parseUtc, plural, severityRank} from "../../lib/format";
 import {safeReturnPath} from "../../lib/sign-in";
 import {securityApi, securitySystems, securityWorkQueue} from "../../lib/server-api";
-import {alertSystems, systemMarks, systemNamer, type SystemRef, type SystemState} from "../../lib/systems";
+import {alertSystems, countSystems, systemMarks, systemNamer, type SystemRef, type SystemState} from "../../lib/systems";
 import {canOpenSection, hasAdminAccess, hasAnalystAccess, featureSignInPath, sectionAudience, sections} from "../../lib/nav";
 import {Shell, SectionHeader, Warning, RoleNote, WorkspaceAccess, roleLabel, type Attention} from "../../components/Shell";
 import {renewEndedSession} from "../../lib/session-renewal";
@@ -23,7 +23,7 @@ import {CollectorEnroll, CollectorRevoke} from "../../components/CollectorAdmin"
 
 type Asset = {id: string; label: string; category: string; os_family: string|null; external_ref: string; last_seen: string; state?: SystemState};
 type Event = SystemRef & {id: string; event_type: string; subject_ref: string; occurred_at: string};
-type Alert = {systems?: SystemRef[]; unnamed_events?: boolean; id: string; rule_id: string; title: string; explanation: string; severity: string; status: string; subject_ref: string; event_ids: string[]; assigned_to: string|null; disposition: string|null; created_at: string};
+type Alert = {systems?: SystemRef[]; systems_limited?: boolean; unnamed_events?: boolean; id: string; rule_id: string; title: string; explanation: string; severity: string; status: string; subject_ref: string; event_ids: string[]; assigned_to: string|null; disposition: string|null; created_at: string};
 type Finding = {asset_label?: string|null; id: string; title: string; category: string; severity: string; asset_ref: string; status: string; cve_id: string|null; evidence_ref: string; source: string; last_seen: string; verified_by: string|null};
 type Proposal = {id: string; finding_id: string; action_type: string; action_summary: string; impact_summary: string; rollback_plan: string; requested_by: string; approved_by: string|null; decision_note?: string|null; status: string; execution_supported: boolean; created_at: string};
 type Readiness = {classification: string; frameworks: string[]; evidence: Record<string,number>; verified_control_count: number; limitations: string};
@@ -215,7 +215,7 @@ async function AssetsPage({q}: {q: string}) {
   const shown = response.data.filter(a => matches(q, [a.label, a.external_ref, a.category, a.os_family, mark(a)]))
     .sort((a, b) => quiet(b) - quiet(a));
   return <section className="panel"><div className="panel-heading"><div><h2>Reported systems</h2><p>{response.data.some(quiet)
-    ? "The latest 100 plus up to 100 quiet systems. Quiet ones come first: they have not reported for more than 24 hours." : "The latest 100, most recently reported first."}</p></div><span className="label-pill">{q ? `${shown.length.toLocaleString("en")} of ${plural(response.data.length, "system")}` : plural(response.data.length, "system")}</span></div>
+    ? "The latest 100 plus up to 100 quiet systems. Quiet ones come first: they have not reported for more than 24 hours." : "The latest 100, most recently reported first."}</p></div><span className="label-pill">{q && `${countSystems(shown).toLocaleString("en")} of `}{plural(countSystems(response.data), "system")}</span></div>
     {response.data.length > 0 && <SearchForm action="/assets-endpoints" label="Search systems" q={q} placeholder="Name, ID or type"/>}
     {q && !shown.length ? <NoMatches q={q} base="/assets-endpoints"/> : shown.length ? <DataTable label="Reported systems" columns={["System", "Type", "Operating system", "Last reported"]} rows={shown.map(a => ({key: a.id, cells: [
       <><strong>{a.label}</strong>{mark(a) && <> <span className={`status-tag ${a.state}`}>{mark(a)}</span></>}<small className="table-sub">{a.external_ref}</small></>, sentenceCase(a.category), a.os_family ? sentenceCase(a.os_family) : "Unknown", formatWhen(a.last_seen)]}))}/> : <EmptyState heading="No systems reported yet" body="A system appears here once an administrator enrolls a collector on it and the collector reports in. The Linux collector is a developer preview."/>}</section>;

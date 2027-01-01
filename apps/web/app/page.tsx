@@ -51,7 +51,9 @@ export default async function Overview({searchParams}: {searchParams: Promise<Re
   const firstRun = data.collectors === 0 && data.assets === 0 && data.events === 0 && data.findings === 0;
   const organization = data.organization_name || "your organization";
   const cards = [
-    {name: "Reported systems", value: data.assets, text: "All systems your collectors have reported so far", href: "/assets-endpoints"},
+    // A system that was added again counts once; without the status check only all its entries are known.
+    {name: "Reported systems", value: reporting.ok ? reporting.data.systems : data.assets, href: "/assets-endpoints",
+      text: reporting.ok ? "All systems your collectors have reported so far" : "A system that was added again counts again"},
     {name: "Security events", value: data.events, text: "Events received from collectors", href: "/threat-detection"},
     {name: "Alerts", value: data.alerts, text: "Raised by detection rules, open and closed", href: "/security-operations?view=all"},
     {name: "Weaknesses", value: data.findings, text: "Reported by collectors. Not proof of exploitation", href: "/vulnerabilities?view=all"},

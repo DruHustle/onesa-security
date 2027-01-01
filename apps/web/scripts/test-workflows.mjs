@@ -13,7 +13,7 @@ registerHooks({
 
 const {formatWhen, timeAgo, timeSpan, eventTypeLabel, severityRank, auditActionLabel, guardrailOutcome, actorLabel, agentStepLabel} = await import("../lib/format.ts");
 const {attentionItems, nothingOpen} = await import("../lib/attention.ts");
-const {alertSystems, systemNamer} = await import("../lib/systems.ts");
+const {alertSystems, countSystems, systemNamer} = await import("../lib/systems.ts");
 const {isEvidenceRef, decisionDraftKey, EVIDENCE_PATTERN} = await import("../lib/validation.ts");
 const {describeApiFailure, requestAccessHref, notConfigured} = await import("../lib/api-errors.ts");
 const {sections, sectionAudience, canOpenSection} = await import("../lib/nav.ts");
@@ -65,7 +65,7 @@ test("the overview lists only real work, most severe first", () => {
   assert.deepEqual(attentionItems({alerts: [], findings: [], proposals: [], role: "owner", me: "u1"}), []);
 });
 
-const calm = {checked_at: "2026-12-10T14:00:00Z", systems_reporting: 2, quiet_systems: {count: 0, latest: []}, collectors: null};
+const calm = {checked_at: "2026-12-10T14:00:00Z", systems: 2, systems_reporting: 2, quiet_systems: {count: 0, latest: []}, collectors: null};
 const silent = (reporting, role = "owner") => attentionItems({alerts: [], findings: [], proposals: [], reporting: {...calm, ...reporting}, role, me: "u1"});
 const none = {count: 0, latest: []};
 
@@ -112,6 +112,7 @@ test("alerts name every computer, and computers that share a name stay apart", (
   const plain = systemNamer([web(1), web(2), web(3), web(1)]);
   assert.deepEqual(alertSystems({systems: [web(1)], unnamed_events: false}, plain), {label: "System", names: "web-1"});
   assert.deepEqual(alertSystems({systems: [web(1), web(2), web(3)]}, plain), {label: "Across 3 systems", names: "web-1, web-2 and web-3"});
+  assert.equal(alertSystems({systems: [web(1), web(2)], systems_limited: true}, plain).label, "Across 2 or more systems");
   assert.equal(alertSystems({systems: [web(1)], unnamed_events: true}, plain).names, "web-1 (some events name no system)");
   assert.equal(alertSystems({systems: [], unnamed_events: true}, plain).names, "not named in these events");
   assert.equal(alertSystems({}, plain), null, "an older API says nothing about systems");
@@ -119,6 +120,13 @@ test("alerts name every computer, and computers that share a name stay apart", (
   assert.equal(alertSystems({systems: copies}, systemNamer(copies)).names, "ubuntu (linux-a) and ubuntu (linux-b)");
   assert.equal(plain({asset_ref: "linux-9", asset_label: null}), "linux-9", "without a name the code is shown");
   assert.equal(plain({asset_ref: null, asset_label: null}), "");
+});
+
+test("a computer that was added again every week is counted once", () => {
+  const entry = (external_ref, label) => ({external_ref, label});
+  assert.equal(countSystems([entry("linux-1", "web-1"), entry("linux-1", "web-1"), entry("linux-1", "web-1")]), 1);
+  assert.equal(countSystems([entry("linux-1", "web-1"), entry("linux-1", "copy"), entry("linux-2", "web-1")]), 3);
+  assert.equal(countSystems([]), 0);
 });
 
 test("fix plans ask the right owner to decide", () => {

@@ -99,6 +99,8 @@ test("an analyst records a weakness review without a preselected outcome", async
   await finding.locator("summary", {hasText: "Record a review"}).click();
   for (const radio of await finding.getByRole("radio").all()) await expect(radio).not.toBeChecked();
   await expectAccessible(page, "review form open");
+  await finding.locator("summary", {hasText: "Record a review"}).hover();
+  await expectAccessible(page, "review form open, pointer on its button");
   const save = finding.getByRole("button", {name: "Save review"});
   await expect(save).toBeDisabled();
   await finding.getByRole("radio", {name: /Risk accepted/}).check();

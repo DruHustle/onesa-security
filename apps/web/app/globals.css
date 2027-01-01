@@ -113,7 +113,7 @@ button, .primary-link, .primary-button, .secondary-link, .attention-link, .expor
 .primary-link:hover, .primary-button:hover, .secondary-link:hover, .attention-link:hover, .export-link:hover { text-decoration: none; }
 button:hover:not(:disabled), .primary-link:hover, .attention-link:hover { filter: brightness(1.06); }
 button.secondary, .secondary-link, .export-link, .review-form > summary { background: transparent; color: var(--accent); border-color: var(--accent2); }
-button.secondary:hover:not(:disabled), .secondary-link:hover, .export-link:hover, .review-form > summary:hover { background: var(--active-bg); filter: none; }
+button.secondary:hover:not(:disabled), .secondary-link:hover, .export-link:hover, .review-form > summary:hover { background: var(--active-bg); color: var(--active-text); filter: none; }
 button.danger { background: #b42318; color: #fff; border-color: #b42318; }
 button:disabled { opacity: .55; cursor: not-allowed; }
 .primary-link, .primary-button, .secondary-link { min-height: 2.75rem; padding: .625rem 1.375rem; font-size: 1rem; }

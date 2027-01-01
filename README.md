@@ -12,7 +12,7 @@ The first vertical slice connects signed Onesa Identity access tokens and local 
 |---|---|---|
 | Tenant identity | Auth0 JWT issuer/audience/signature validation, product-specific membership roles and per-request PostgreSQL RLS scope | New API audience/client/Onesa approval must be registered and tested |
 | AI security | Allow/Block/Redact decisions, simple injection and credential-pattern detection, fixed approved HTTPS upstream nonstreaming proxy | Pattern matching cannot prevent all injections; no tool execution, streaming, RAG source auth or AI evaluation dashboard |
-| Threat detection | Authorized collector events, deduplication, sign-in burst detection, privilege/persistence alerts and evidence IDs | No durable telemetry queue, long-term event search or proven large-scale correlation |
+| Threat detection | Authorized collector events, deduplication, sign-in burst detection, privilege/persistence alerts and evidence IDs | No durable telemetry queue, long-term event search or proven large-scale correlation. An alert names at most 30 computers. Failed sign-ins that arrive out of order join an open alert, but can raise a new one late or, without a newer failure, not at all |
 | Security operations | Alert queue, analyst status changes, dispositions and audit activity metadata | No automatic response or external SOC connector |
 | Asset inventory | Scoped reporting, encrypted-transit requirement, credential expiry/revocation | Linux collector is **developer preview**, no OS event agent/secure updates/mTLS client certificates |
 | Commercial / compliance | Module navigation and release blockers | Not enabled, no compliance certification or billing claim |

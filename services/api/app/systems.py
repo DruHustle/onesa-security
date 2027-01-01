@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import and_, case, func, or_, select, text
 
+from .detection import MAX_EVIDENCE
 from .models import Asset, Collector, Event
 
 QUIET_AFTER = timedelta(hours=24)
@@ -115,7 +116,11 @@ def system_names(session, tenant_id: str, rows):
 
 
 def systems_behind(session, tenant_id: str, alerts):
-    """For each alert ID: every system its evidence events came from, and whether some events name none."""
+    """For each alert ID: the systems its evidence came from, and whether some events name none.
+
+    Evidence is limited. Once each event comes from a different computer, there may be more
+    computers than the alert can name.
+    """
     wanted = {event_id for alert in alerts for event_id in alert.event_ids}
     events = {event.id: event for event in session.execute(
         select(Event.id, Event.collector_id, Event.asset_ref)
@@ -128,5 +133,6 @@ def systems_behind(session, tenant_id: str, alerts):
         result[alert.id] = {
             "systems": [{"asset_ref": ref, "asset_label": label}
                         for ref, label in sorted(systems, key=lambda s: ((s[1] or s[0]).lower(), s[0]))],
+            "systems_limited": len({(e.collector_id, e.asset_ref) for e in evidence if e}) >= MAX_EVIDENCE,
             "unnamed_events": not evidence or any(not e or not e.asset_ref for e in evidence)}
     return result

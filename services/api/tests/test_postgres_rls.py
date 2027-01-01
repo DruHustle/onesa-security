@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from app.database import tenant_context
+from app.detection import evaluate_event
 from app.models import Alert, Asset, Event, Organization, Membership, Collector, Finding, now
 from app.systems import ending_collectors, reporting_summary, systems_behind, systems_with_state
 
@@ -131,5 +132,54 @@ def test_postgres_reporting_queries_run_as_the_runtime_role_and_stay_in_one_tena
             assert ending_collectors(db, tenant_a, at)["ended"]["count"] == 0
             assert systems_behind(db, tenant_a, [alert])[alert.id]["systems"] == []
             db.rollback()
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.skipif(not os.environ.get("ONESA_RLS_TEST_APP_URL"), reason="isolated PostgreSQL RLS DSN not provided")
+def test_postgres_computers_that_report_at_the_same_moment_share_one_alert():
+    """The second of two overlapping reports waits for the first, and then sees it. Commits to tenant B only."""
+    from concurrent.futures import ThreadPoolExecutor
+    from time import sleep
+    url = os.environ["ONESA_RLS_TEST_APP_URL"]
+    assert url.startswith("postgresql+") and "_test" in url, "Refuse non-test databases"
+    engine = create_engine(url)
+    tenant_b = "22222222-2222-4222-8222-222222222222"
+    subject, at = f"ssh-user:{uuid4().hex}", now()
+
+    def report(db, computer):
+        tenant_context(db, tenant_b)
+        collector = Collector(tenant_id=tenant_b, name=computer, token_digest=uuid4().hex * 2, expires_at=at)
+        db.add(collector)
+        db.flush()
+        event = Event(tenant_id=tenant_b, collector_id=collector.id, external_id="event-0001",
+                      event_type="auth.failure", subject_ref=subject, asset_ref=computer, occurred_at=at)
+        db.add(event)
+        db.flush()
+        return evaluate_event(db, event)
+
+    def report_and_commit(computer):
+        with Session(engine) as db:
+            raised = report(db, computer)
+            db.commit()
+            return raised is not None
+
+    try:
+        assert report_and_commit("linux-1") is False
+        with ThreadPoolExecutor(1) as other, Session(engine) as first, engine.connect() as watch:
+            assert report(first, "linux-2") is None
+            second = other.submit(report_and_commit, "linux-3")
+            waiting = text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+            while not second.done() and not watch.scalar(waiting):
+                sleep(0.01)
+            overtook = second.done()
+            first.commit()
+            assert second.result(timeout=30) is True and not overtook, "3 failures in 5 minutes raise an alert"
+        with Session(engine) as db:
+            tenant_context(db, tenant_b)
+            alerts = db.query(Alert).filter(Alert.tenant_id == tenant_b, Alert.subject_ref == subject).all()
+            assert len(alerts) == 1
+            assert [s["asset_ref"] for s in systems_behind(db, tenant_b, alerts)[alerts[0].id]["systems"]] == [
+                "linux-1", "linux-2", "linux-3"]
     finally:
         engine.dispose()

@@ -19,7 +19,7 @@ from .ingress import SUBJECT_KEY, VERIFIED_KEY, CollectorIngressAssertion, load_
 from .guardrails import inspect_text, sanitize_model_output, inspect_with_budget
 from .models import Alert, Asset, AuditEntry, Collector, Event, GuardrailPolicy, Finding, MemberProfile, Membership, Organization, RemediationProposal, AgentTraceSpan, now
 from .schemas import AlertChange, AssetInput, ChatRequest, CollectorRegistration, EventInput, InspectRequest, PolicyUpdate, FindingInput, FindingResolution, RemediationRequest, RemediationDecision, AgentSpanInput
-from .systems import ending_collectors, reporting_summary, systems_with_state
+from .systems import ending_collectors, reporting_summary, system_names, systems_behind, systems_with_state
 
 
 def clean_display_name(encoded: str | None) -> str | None:
@@ -200,7 +200,9 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
     def events(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
         data = db.scalars(select(Event).where(Event.tenant_id == p.tenant_id)
                           .order_by(Event.received_at.desc()).limit(100)).all()
+        names = system_names(db, p.tenant_id, data)
         return [{"id": e.id, "event_type": e.event_type, "subject_ref": e.subject_ref,
+                 "asset_ref": e.asset_ref, "asset_label": names.get((e.collector_id, e.asset_ref)),
                  "occurred_at": e.occurred_at, "received_at": e.received_at} for e in data]
 
     def queue_rows(db, query, active, include_open):
@@ -218,10 +220,11 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         query = (select(Alert).where(Alert.tenant_id == p.tenant_id)
                  .order_by(Alert.created_at.desc(), Alert.id.desc()))
         data = queue_rows(db, query, Alert.status != "closed", include_open)
+        systems = systems_behind(db, p.tenant_id, data)
         return [{"id": a.id, "rule_id": a.rule_id, "title": a.title, "severity": a.severity,
                  "subject_ref": a.subject_ref, "explanation": a.explanation, "event_ids": a.event_ids,
                  "status": a.status, "assigned_to": a.assigned_to, "disposition": a.disposition,
-                 "created_at": a.created_at} for a in data]
+                 "created_at": a.created_at, **systems[a.id]} for a in data]
 
     @app.patch("/v1/alerts/{alert_id}")
     def change_alert(alert_id: UUID, payload: AlertChange, p: Principal = Depends(current_principal),
@@ -365,8 +368,10 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         query = (select(Finding).where(Finding.tenant_id == p.tenant_id)
                  .order_by(Finding.last_seen.desc(), Finding.id.desc()))
         rows = queue_rows(db, query, Finding.status == "reported", include_open)
+        names = system_names(db, p.tenant_id, rows)
         return [{"id": f.id, "title": f.title, "category": f.category, "severity": f.severity,
-                 "asset_ref": f.asset_ref, "cve_id": f.cve_id, "status": f.status,
+                 "asset_ref": f.asset_ref, "asset_label": names.get((f.collector_id, f.asset_ref)),
+                 "cve_id": f.cve_id, "status": f.status,
                  "evidence_ref": f.evidence_ref, "source": "collector-reported; not verified exploitation",
                  "first_seen": f.first_seen, "last_seen": f.last_seen, "verified_by": f.verified_by}
                 for f in rows]

@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from app.database import tenant_context
-from app.models import Organization, Membership, Collector, Finding
+from app.models import Alert, Asset, Event, Organization, Membership, Collector, Finding, now
+from app.systems import ending_collectors, reporting_summary, systems_behind, systems_with_state
 
 
 @pytest.mark.skipif(not os.environ.get("ONESA_RLS_TEST_APP_URL"), reason="isolated PostgreSQL RLS DSN not provided")
@@ -79,5 +80,55 @@ def test_postgres_api_readiness_uses_non_bypass_runtime_role():
             result = client.get("/readyz")
             assert result.status_code == 200, result.text
             assert result.json() == {"status": "ready"}
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.skipif(not os.environ.get("ONESA_RLS_TEST_APP_URL"), reason="isolated PostgreSQL RLS DSN not provided")
+def test_postgres_reporting_queries_run_as_the_runtime_role_and_stay_in_one_tenant():
+    """The quiet-system, ending-collector and alert-name queries on real PostgreSQL. Nothing is committed."""
+    from datetime import timedelta
+    url = os.environ["ONESA_RLS_TEST_APP_URL"]
+    assert url.startswith("postgresql+") and "_test" in url, "Refuse non-test databases"
+    engine = create_engine(url)
+    tenant_a = "11111111-1111-4111-8111-111111111111"
+    tenant_b = "22222222-2222-4222-8222-222222222222"
+    at = now()
+    try:
+        with Session(engine) as db:
+            tenant_context(db, tenant_a)
+            ended = Collector(tenant_id=tenant_a, name="Ended", token_digest=uuid4().hex * 2, expires_at=at - timedelta(hours=1))
+            soon = Collector(tenant_id=tenant_a, name="Ends soon", token_digest=uuid4().hex * 2, expires_at=at + timedelta(hours=30))
+            db.add_all([ended, soon])
+            db.flush()
+            db.add_all([
+                Asset(tenant_id=tenant_a, collector_id=ended.id, external_ref="linux-web1", category="server",
+                      label="web-1", last_seen=at - timedelta(days=3)),
+                Asset(tenant_id=tenant_a, collector_id=soon.id, external_ref="linux-web2", category="server",
+                      label="web-2", last_seen=at - timedelta(minutes=5)),
+            ])
+            event = Event(tenant_id=tenant_a, collector_id=ended.id, external_id="event-0001", event_type="auth.failure",
+                          subject_ref="ssh-user:root", asset_ref="linux-web1", occurred_at=at)
+            db.add(event)
+            db.flush()
+            alert = Alert(tenant_id=tenant_a, rule_id="ONESA-AUTH-003", title="Repeated authentication failures",
+                          severity="medium", subject_ref="ssh-user:root", explanation="Fixture", event_ids=[event.id])
+
+            seen = reporting_summary(db, tenant_a, at)
+            assert seen["systems_reporting"] == 1 and seen["quiet_systems"]["count"] == 1
+            assert seen["quiet_systems"]["latest"][0]["asset_label"] == "web-1"
+            assert [state for _, state in db.execute(systems_with_state(tenant_a, at)[0])] == ["reporting", "quiet"]
+            collectors = ending_collectors(db, tenant_a, at)
+            assert [c["name"] for c in collectors["ended"]["latest"]] == ["Ended"]
+            assert [c["name"] for c in collectors["ending"]["latest"]] == ["Ends soon"]
+            assert systems_behind(db, tenant_a, [alert])[alert.id]["systems"] == [{"asset_ref": "linux-web1", "asset_label": "web-1"}]
+
+            # Even a query that asks for tenant A by name finds nothing in tenant B's context.
+            tenant_context(db, tenant_b)
+            hidden = reporting_summary(db, tenant_a, at)
+            assert hidden == {"systems_reporting": 0, "quiet_systems": {"count": 0, "latest": []}}
+            assert ending_collectors(db, tenant_a, at)["ended"]["count"] == 0
+            assert systems_behind(db, tenant_a, [alert])[alert.id]["systems"] == []
+            db.rollback()
     finally:
         engine.dispose()

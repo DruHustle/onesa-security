@@ -2,6 +2,30 @@ from datetime import timedelta, timezone
 from sqlalchemy import select
 from .models import Alert, Event
 
+MAX_EVIDENCE = 30
+
+
+def keep_evidence(session, tenant_id: str, event_ids: list[str]) -> list[str]:
+    """The newest evidence, but always the newest event from every computer.
+
+    The sign-in rule counts one user name across all computers of the tenant. Without this, a
+    long burst on one computer would push the others out of the alert.
+    """
+    if len(event_ids) <= MAX_EVIDENCE:
+        return event_ids
+    source = {row.id: (row.collector_id, row.asset_ref) for row in session.execute(
+        select(Event.id, Event.collector_id, Event.asset_ref)
+        .where(Event.tenant_id == tenant_id, Event.id.in_(event_ids)))}
+    newest_per_computer = {}
+    for event_id in reversed(event_ids):
+        newest_per_computer.setdefault(source.get(event_id), event_id)
+    keep = set(list(newest_per_computer.values())[:MAX_EVIDENCE])
+    for event_id in reversed(event_ids):
+        if len(keep) == MAX_EVIDENCE:
+            break
+        keep.add(event_id)
+    return [event_id for event_id in event_ids if event_id in keep]
+
 
 def evaluate_event(session, event: Event) -> Alert | None:
     if event.event_type in ("iam.privilege_change", "endpoint.persistence"):
@@ -30,7 +54,8 @@ def evaluate_event(session, event: Event) -> Alert | None:
         Alert.subject_ref == event.subject_ref, Alert.status != "closed",
     ))
     if existing:
-        existing.event_ids = list(dict.fromkeys([*existing.event_ids, *events]))[-30:]
+        existing.event_ids = keep_evidence(session, event.tenant_id,
+                                           list(dict.fromkeys([*existing.event_ids, *events])))
         return existing
     alert = Alert(tenant_id=event.tenant_id, rule_id=rule,
                   title={"ONESA-PRIV-001": "Privilege change reported", "ONESA-PERSIST-001": "Persistence activity reported",

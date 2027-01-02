@@ -5,7 +5,7 @@ import {auth0, identityConfigured} from "../../lib/auth0";
 import {actorLabel, auditActionLabel, eventTypeLabel, formatUtc, formatWhen, parseUtc, plural, severityRank} from "../../lib/format";
 import {safeReturnPath} from "../../lib/sign-in";
 import {securityApi, securitySystems, securityWorkQueue} from "../../lib/server-api";
-import {alertSystems, countSystems, systemMarks, systemNamer, type SystemRef, type SystemState} from "../../lib/systems";
+import {alertSystems, collectorOrder, countSystems, systemMarks, systemNamer, type SystemRef, type SystemState} from "../../lib/systems";
 import {canOpenSection, hasAdminAccess, hasAnalystAccess, featureSignInPath, sectionAudience, sections} from "../../lib/nav";
 import {Shell, SectionHeader, Warning, RoleNote, WorkspaceAccess, roleLabel, type Attention} from "../../components/Shell";
 import {renewEndedSession} from "../../lib/session-renewal";
@@ -199,7 +199,7 @@ async function IntegrationsPage() {
       <CollectorEnroll/>
     </section>
     <section className="panel" aria-labelledby="collectors-heading">
-      <div className="panel-heading"><div><h2 id="collectors-heading">Collectors</h2><p>{collectors.some(due) ? "The latest 200 plus up to 200 to replace or revoke, which come first." : "The latest 200, newest first."} Credentials are never shown again after they are created.</p></div><span className="label-pill">{active} active</span></div>
+      <div className="panel-heading"><div><h2 id="collectors-heading" tabIndex={-1}>Collectors</h2><p>{collectorOrder(collectors.length, collectors.some(due))} Credentials are never shown again after they are created.</p></div><span className="label-pill">{active} active</span></div>
       {collectors.length ? <ul className="collector-list">{collectors.map(c => <li key={c.id} className="collector-item">
         <div className="collector-main"><strong>{c.name}</strong><span className={`status-tag ${c.status}`}>{collectorStatus[c.status]}</span>{c.needs_action && <span className="status-tag due">Replace or revoke</span>}</div>
         <div className="collector-facts"><span>{plural(c.systems, "system")} reported</span><span>Last report: {c.last_report ? formatWhen(c.last_report) : "none yet"}</span><span>{c.status === "revoked" ? "Revoked" : c.status === "expired" ? `Expired ${formatUtc(c.expires_at)}` : `Expires ${formatUtc(c.expires_at)}`}</span></div>

@@ -13,7 +13,7 @@ registerHooks({
 
 const {formatWhen, timeAgo, timeSpan, eventTypeLabel, severityRank, auditActionLabel, guardrailOutcome, actorLabel, agentStepLabel} = await import("../lib/format.ts");
 const {attentionItems, nothingOpen} = await import("../lib/attention.ts");
-const {alertSystems, alertSystemsCell, countSystems, systemNamer} = await import("../lib/systems.ts");
+const {alertSystems, alertSystemsCell, collectorOrder, countSystems, systemNamer} = await import("../lib/systems.ts");
 const {isEvidenceRef, decisionDraftKey, EVIDENCE_PATTERN} = await import("../lib/validation.ts");
 const {describeApiFailure, requestAccessHref, notConfigured} = await import("../lib/api-errors.ts");
 const {sections, sectionAudience, canOpenSection} = await import("../lib/nav.ts");
@@ -129,6 +129,13 @@ test("the alerts CSV names systems as the page does", () => {
     {systems: [web1], unnamed_events: true}, {systems: [], unnamed_events: true}, {}];
   assert.deepEqual(alerts.map(alertSystemsCell(alerts)), ["web-1; web-2", "ubuntu (linux-a); web-1", "ubuntu (linux-b)", "web-1; web-2; and possibly more",
     "web-1; some events name no system", "not named in these events", undefined]);
+});
+
+test("the collector list mentions its limit only when it is long enough to reach it", () => {
+  assert.equal(collectorOrder(4, true), "Those to replace or revoke come first.");
+  assert.equal(collectorOrder(199, false), "Newest first.");
+  assert.equal(collectorOrder(200, false), "Newest first. Older inactive ones may not be listed.");
+  assert.equal(collectorOrder(286, true), "Those to replace or revoke come first. Older inactive ones may not be listed.");
 });
 
 test("a computer that was added again every week is counted once", () => {

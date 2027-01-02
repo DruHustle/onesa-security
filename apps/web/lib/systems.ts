@@ -5,6 +5,11 @@ export type SystemState = "reporting" | "quiet" | "replaced" | "unwatched";
 /** Marks on the systems page. "replaced": the same computer reports through a newer collector entry. */
 export const systemMarks: Partial<Record<SystemState, string>> = {quiet: "Quiet", replaced: "Older entry", unwatched: "No longer watched"};
 
+/** What the page says about the order of the collectors, and about the older ones the API leaves out of a long list. */
+export function collectorOrder(listed: number, anyToActOn: boolean) {
+  return (anyToActOn ? "Those to replace or revoke come first." : "Newest first.") + (listed < 200 ? "" : " Older inactive ones may not be listed.");
+}
+
 /** How many computers these entries are: each time a computer is added again, it gets another entry with the same code and name. */
 export function countSystems(entries: {external_ref: string; label: string}[]) {
   return new Set(entries.map(e => JSON.stringify([e.external_ref, e.label]))).size;

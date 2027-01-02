@@ -70,13 +70,15 @@ export function CollectorRevoke({id, name, ended = false}: {id: string; name: st
       const res = await fetch(`/api/security/collectors/${id}/revoke`, {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
       if (!res.ok) { setFailure(await readActionFailure(res, "The collector could not be revoked.")); return; }
       announce(`Collector “${name}” revoked. Its credential no longer works.`);
+      // This button is about to go. From the heading, the next Tab reaches the first collector in the list.
+      document.getElementById("collectors-heading")?.focus({preventScroll: true});
       setConfirming(false);
       router.refresh();
     } catch { setFailure(unavailable); } finally { setBusy(false); }
   }
   if (!confirming) return <div className="row-action"><button type="button" className="secondary" onClick={() => setConfirming(true)}>Revoke</button></div>;
   return <div className="row-action">
-    <p className="field-hint">Revoke “{name}”? {ended ? "It has already ended. Revoke it if its systems are no longer in use." : "Its credential stops working at once, and its systems may no longer be watched."} This can’t be undone; add a new collector to reconnect.</p>
+    <p className="field-hint">Revoke “{name}”? {ended ? "It has already ended. Revoke it if you no longer need it." : "Its credential stops working at once, and its systems may no longer be watched."} This can’t be undone; add a new collector to reconnect.</p>
     <div className="button-pair start">
       <button type="button" className="danger" disabled={busy} onClick={revoke}>{busy ? "Revoking…" : "Revoke now"}</button>
       <button type="button" className="secondary" disabled={busy} onClick={() => { setConfirming(false); setFailure(null); }}>Keep it</button>

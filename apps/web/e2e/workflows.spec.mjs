@@ -52,17 +52,21 @@ test("an admin retires a system with one revoke, and the overview stops mentioni
   await page.getByRole("link", {name: /^Open Integrations.*“Warehouse collector” has ended$/}).click();
   await expect(page).toHaveURL(/\/integrations$/);
   // It is the only one to replace or revoke, so it comes before newer collectors.
-  await expect(page.getByText("The latest 200 plus up to 200 to replace or revoke, which come first.")).toBeVisible();
+  await expect(page.getByText("Those to replace or revoke come first. Credentials are")).toBeVisible();
   await expect(page.locator(".collector-item")).toContainText([/^Warehouse collector.*Replace or revoke/, /^e2e-linux-collector/, /^Warehouse, a week before/, /^Warehouse, two weeks before/]);
   await expect(page.getByText("Replace or revoke", {exact: true})).toHaveCount(1);
   const ended = page.getByRole("listitem").filter({hasText: "Warehouse collector"});
   await expect(ended).toContainText("Expired");
   await ended.getByRole("button", {name: "Revoke"}).click();
-  await expect(ended).toContainText("It has already ended. Revoke it if its systems are no longer in use. This can’t be undone");
-  await ended.getByRole("button", {name: "Revoke now"}).click();
+  await expect(ended).toContainText("It has already ended. Revoke it if you no longer need it. This can’t be undone");
+  await ended.getByRole("button", {name: "Revoke now"}).press("Enter");
   await expect(announcement(page)).toContainText("Collector “Warehouse collector” revoked.");
-  await expect(page.getByText("The latest 200, newest first.")).toBeVisible();
+  await expect(page.getByText("Newest first. Credentials are")).toBeVisible();
   await expect(page.getByText("Replace or revoke", {exact: true})).toHaveCount(0);
+  // The button is gone. Whoever uses the keyboard goes on at the list, not at the top of the page.
+  await expect(page.getByRole("heading", {name: "Collectors", exact: true})).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".collector-item").first().getByRole("button", {name: "Revoke"})).toBeFocused();
   await page.goto("/");
   await expect(page.getByText("3 alerts need action", {exact: true})).toBeVisible();
   await expect(page.getByText(/warehouse/i)).toHaveCount(0);

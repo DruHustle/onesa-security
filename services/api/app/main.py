@@ -7,7 +7,7 @@ from uuid import UUID
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, inspect as sqlalchemy_inspect, select, text, update
+from sqlalchemy import and_, func, inspect as sqlalchemy_inspect, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -274,14 +274,15 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         current = now()
         query = select(Collector).where(Collector.tenant_id == p.tenant_id).order_by(Collector.created_at.desc())
         items = db.scalars(query.limit(200)).all()
-        # Only a revoke ends the overview's message about a collector nobody needs any more, so the
-        # collectors it counts are added however old they are: 200 at a time, the last to end first.
-        to_act_on = collectors_to_act_on(db, p.tenant_id, current)
-        due = dict.fromkeys(db.scalars(to_act_on.order_by(to_act_on.selected_columns.expires_at.desc())))
         listed = {c.id for c in items}
-        older = [collector_id for collector_id in due if collector_id not in listed][:200]
-        if older:
-            items += db.scalars(query.where(Collector.id.in_(older))).all()
+        # Older ones that may have to be revoked are added: every valid one, and those that ended and that
+        # the overview still counts. Of these, 200 at a time, the last to end first.
+        to_act_on = collectors_to_act_on(db, p.tenant_id, current)
+        due = db.execute(to_act_on.order_by(to_act_on.selected_columns.expires_at.desc())).all()
+        needs_action = {c.collector_id for c in due}
+        ended = [c.collector_id for c in due if c.ended and c.collector_id not in listed][:200]
+        valid = and_(Collector.revoked.is_(False), Collector.expires_at > current)
+        items += [c for c in db.scalars(query.where(or_(valid, Collector.id.in_(ended)))) if c.id not in listed]
         reported = {row[0]: (row[1], row[2]) for row in db.execute(
             select(Asset.collector_id, func.count(Asset.id), func.max(Asset.last_seen))
             .where(Asset.tenant_id == p.tenant_id, Asset.collector_id.in_([c.id for c in items]))
@@ -292,7 +293,7 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
             expires = c.expires_at if c.expires_at.tzinfo else c.expires_at.replace(tzinfo=timezone.utc)
             return "expired" if expires <= current else "active"
         return {"uploads": "mtls_required" if cfg.collector_mtls_required else "isolated_development",
-                "collectors": [{"id": c.id, "name": c.name, "status": state(c), "needs_action": c.id in due,
+                "collectors": [{"id": c.id, "name": c.name, "status": state(c), "needs_action": c.id in needs_action,
                                 "created_at": c.created_at, "expires_at": c.expires_at,
                                 "systems": reported.get(c.id, (0, None))[0],
                                 "last_report": reported.get(c.id, (0, None))[1]} for c in items]}

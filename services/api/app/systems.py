@@ -12,6 +12,7 @@ from .models import Asset, Collector, Event
 
 QUIET_AFTER = timedelta(hours=24)
 ENDING_WITHIN = timedelta(days=2)
+DROPPED_AFTER = timedelta(days=7)  # Counted from the end of a collector that never reported a system.
 NAMED = 3  # A summary names this many; its count always covers all of them.
 
 
@@ -45,7 +46,9 @@ def _entries(session, tenant_id: str, at: datetime):
                         else_="unwatched").label("state"),
                    Collector.id.label("collector_id"), Collector.name, Collector.expires_at,
                    # Only the last of a computer's collectors needs a person; the others were replaced.
-                   case((and_(kept, or_(Asset.id.is_(None), and_(watched, Collector.expires_at == kept_end))), 1),
+                   # One that never reported a system, such as an AI agent's, leaves none unwatched: it drops out.
+                   case((and_(kept, or_(and_(Asset.id.is_(None), Collector.expires_at > at - DROPPED_AFTER),
+                                        and_(Asset.id.is_not(None), watched, Collector.expires_at == kept_end))), 1),
                         else_=0).label("needed"))
             .select_from(Collector)
             .outerjoin(Asset, and_(Asset.tenant_id == Collector.tenant_id, Asset.collector_id == Collector.id))
@@ -85,8 +88,8 @@ def reporting_summary(session, tenant_id: str, at: datetime):
 def collectors_to_act_on(session, tenant_id: str, at: datetime):
     """Select the collectors that ended, or end within two days, and still need a person.
 
-    Left out are revoked collectors, and those whose systems were all retired or taken over by a
-    collector that ends later and is not revoked.
+    Left out are revoked collectors, those whose systems were all retired or taken over by a collector
+    that ends later and is not revoked, and those that ended a week ago without ever reporting a system.
     """
     entry = _entries(session, tenant_id, at).c
     return (select(entry.collector_id, entry.name, entry.expires_at, func.max(entry.last_seen).label("last_report"),

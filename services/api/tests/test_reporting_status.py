@@ -227,12 +227,12 @@ def test_only_administrators_are_told_about_ending_collectors(harness):
     ended, _ = enroll(client, auth(), "Ended", WEB)
     soon, _ = enroll(client, auth(), "Ends soon", {**WEB, "external_ref": "linux-web2", "label": "web-2"})
     unused, _ = enroll(client, auth(), "Never used")
-    long_ago, _ = enroll(client, auth(), "Ended long ago")
+    last_week, _ = enroll(client, auth(), "Ended last week")
     enroll(client, auth(), "Fresh", {**WEB, "external_ref": "linux-web3", "label": "web-3"})
     revoked, _ = enroll(client, auth(), "Revoked")
     client.post(f"/v1/collectors/{revoked}/revoke", headers=auth())
     enroll(client, auth("owner-B", org_b), "Other organization")
-    age(client, long_ago, ends_in=timedelta(days=-9))
+    age(client, last_week, ends_in=timedelta(days=-6))
     age(client, ended, ends_in=timedelta(minutes=-1))
     age(client, soon, ends_in=timedelta(hours=47))
     age(client, unused, ends_in=timedelta(hours=1))
@@ -240,7 +240,7 @@ def test_only_administrators_are_told_about_ending_collectors(harness):
 
     # Reading needs the role, not a fresh factor, as in the collector list.
     seen = status(client, auth(mfa_age=3600))["collectors"]
-    assert [(c["name"], c["last_report"] is None) for c in seen["ended"]["latest"]] == [("Ended", False), ("Ended long ago", True)]
+    assert [(c["name"], c["last_report"] is None) for c in seen["ended"]["latest"]] == [("Ended", False), ("Ended last week", True)]
     assert [(c["name"], c["last_report"] is None) for c in seen["ending"]["latest"]] == [("Never used", True), ("Ends soon", False)]
     assert seen["ended"]["count"] == seen["ending"]["count"] == 2
     for member in ("viewer-A", "analyst-A"):
@@ -248,16 +248,54 @@ def test_only_administrators_are_told_about_ending_collectors(harness):
         assert response.json()["collectors"] is None and "Ends soon" not in response.text
 
 
-def test_collectors_that_need_a_person_are_listed_however_many_newer_ones_exist(harness):
+def test_a_collector_that_never_reported_a_system_is_mentioned_for_a_week(harness):
+    client, auth, _, _ = harness
+
+    def marked():
+        listed = client.get("/v1/collectors", headers=auth()).json()["collectors"]
+        return [c["name"] for c in listed if c["needs_action"]]
+
+    # The collector of an AI agent sends only the agent's steps. It was renewed every week.
+    agent = {}
+    for week in range(1, 7):
+        agent[week], as_collector = enroll(client, auth(), f"Agent, week {week}")
+        step = {"trace_id": str(uuid4()), "span_id": str(uuid4()), "agent_ref": "support-agent", "phase": "planning",
+                "outcome": "success", "elapsed_us": 1530, "occurred_at": datetime.now(timezone.utc).isoformat()}
+        assert client.post("/v1/collector/ai/agent-traces", headers=as_collector, json=step).status_code == 201
+        age(client, agent[week], ends_in=timedelta(days=5 - 7 * (6 - week)))
+    seen = status(client, auth())["collectors"]
+    assert seen["ended"]["count"] == 1 and names(seen["ended"]) == marked() == ["Agent, week 5"]
+    assert seen["ending"]["count"] == 0
+
+    age(client, agent[5], ends_in=timedelta(minutes=1) - timedelta(days=7))
+    assert names(status(client, auth())["collectors"]["ended"]) == marked() == ["Agent, week 5"]
+    age(client, agent[5], ends_in=-timedelta(days=7, minutes=1))
+    assert status(client, auth())["collectors"]["ended"]["count"] == 0 and marked() == []
+    # Nor does the last one stay, when the agent is no longer used.
+    age(client, agent[6], ends_in=timedelta(days=-8))
+    assert status(client, auth())["collectors"]["ended"]["count"] == 0 and marked() == []
+
+    # A system that fell silent stays mentioned, however long ago its collector ended.
+    web, _ = enroll(client, auth(), "Web servers", WEB)
+    age(client, web, silent=timedelta(days=90), ends_in=timedelta(days=-85))
+    seen = status(client, auth())
+    assert seen["quiet_systems"]["count"] == 1 and names(seen["collectors"]["ended"]) == marked() == ["Web servers"]
+
+
+def test_collectors_that_can_need_a_revoke_are_listed_however_many_newer_ones_exist(harness):
     client, auth, org_a, org_b = harness
     at = datetime.now(timezone.utc)
 
-    def add(db, name, org=org_a, *, made, **more):
+    def add(db, name, system=None, org=org_a, *, made, **more):
+        """A collector, and the system it reported until it ended."""
+        ends = at - made + timedelta(days=7)
         collector = Collector(tenant_id=org, name=name, token_digest=uuid4().hex * 2, created_at=at - made,
-                              expires_at=at - made + timedelta(days=7), **more)
+                              expires_at=ends, **more)
         db.add(collector)
         db.flush()
-        return collector
+        if system:
+            db.add(Asset(tenant_id=org, collector_id=collector.id, external_ref="linux-" + system, category="server",
+                         label=system, last_seen=min(at, ends)))
 
     def listed(org=org_a, member="owner-A"):
         response = client.get("/v1/collectors", headers=auth(member, org))
@@ -269,36 +307,39 @@ def test_collectors_that_need_a_person_are_listed_however_many_newer_ones_exist(
 
     with database(client) as db:
         # printer-1 was scrapped four weeks ago, after its collector had been renewed once.
-        for name, weeks in (("Printer, renewed", 5), ("Printer", 6)):
-            collector = add(db, name, made=timedelta(weeks=weeks))
-            db.add(Asset(tenant_id=org_a, collector_id=collector.id, external_ref="linux-printer1", category="server",
-                         label="printer-1", last_seen=at - timedelta(weeks=weeks - 1)))
-        add(db, "Never used", made=timedelta(weeks=8))
-        add(db, "Revoked", made=timedelta(weeks=8), revoked=True)
+        add(db, "Printer", "printer-1", made=timedelta(weeks=6))
+        add(db, "Printer, renewed", "printer-1", made=timedelta(weeks=5))
+        add(db, "Never used", made=timedelta(days=13))
+        add(db, "Revoked", made=timedelta(days=4), revoked=True)
         add(db, "Ends soon", made=timedelta(days=6))
-        add(db, "Other organization", org_b, made=timedelta(weeks=8))
+        add(db, "Still valid", "scanner-1", made=timedelta(days=3))
+        add(db, "Other organization", org=org_b, made=timedelta(days=3))
         for i in range(210):
-            add(db, f"Newer {i}", made=timedelta(minutes=i))
-    # The newest 200 stay first and in order; then come those the overview counts, and nothing else.
-    assert [c["name"] for c in listed()] == [f"Newer {i}" for i in range(200)] + ["Ends soon", "Printer, renewed", "Never used"]
-    assert due() == ["Ends soon", "Printer, renewed", "Never used"]
+            add(db, f"Newer {i}", made=timedelta(minutes=i), revoked=i >= 205)
+    # The newest 200 stay first. Then come all older ones that are valid, and those the overview counts.
+    assert [c["name"] for c in listed()] == [f"Newer {i}" for i in range(205)] + [
+        "Still valid", "Ends soon", "Never used", "Printer, renewed"]
+    assert sum(c["status"] == "active" for c in listed()) == 207
+    assert due() == ["Ends soon", "Never used", "Printer, renewed"]
     printer = next(c for c in listed() if c["name"] == "Printer, renewed")
     assert printer["status"] == "expired" and printer["systems"] == 1 and printer["last_report"] is not None
     overview = status(client, auth())["collectors"]
-    assert names(overview["ended"]) + names(overview["ending"]) == ["Printer, renewed", "Never used", "Ends soon"]
+    assert names(overview["ended"]) + names(overview["ending"]) == ["Never used", "Printer, renewed", "Ends soon"]
     assert [c["name"] for c in listed(org_b, "owner-B")] == ["Other organization"]
 
     revoke(client, auth(), printer["id"])
     assert due() == ["Ends soon", "Never used"]
     assert status(client, auth())["quiet_systems"]["count"] == 0
+    revoke(client, auth(), next(c["id"] for c in listed() if c["name"] == "Still valid"))
+    assert "Still valid" not in [c["name"] for c in listed()]
 
-    # Very many are listed in turns, the last to end first, so that revoking some brings up the rest.
+    # Very many that ended are listed in turns, the last to end first, so that revoking some brings up the rest.
     with database(client) as db:
         for i in range(200):
-            add(db, f"Forgotten {i}", made=timedelta(weeks=9, hours=i))
-    assert len(listed()) == 400 and due()[-1] == "Forgotten 197"
+            add(db, f"Scrapped {i}", f"scrapped-{i}", made=timedelta(weeks=9, hours=i))
+    assert len(listed()) == 206 + 200 and due()[-1] == "Scrapped 198"
     revoke(client, auth(), next(c["id"] for c in listed() if c["name"] == "Never used"))
-    assert len(listed()) == 400 and due()[-1] == "Forgotten 198"
+    assert len(listed()) == 206 + 200 and due()[-1] == "Scrapped 199"
 
 
 def test_a_collector_is_replaced_only_when_all_its_systems_moved(harness):

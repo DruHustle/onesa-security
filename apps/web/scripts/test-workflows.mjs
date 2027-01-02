@@ -11,8 +11,9 @@ registerHooks({
   },
 });
 
-const {formatWhen, timeAgo, eventTypeLabel, severityRank, auditActionLabel, guardrailOutcome, actorLabel, agentStepLabel} = await import("../lib/format.ts");
-const {attentionItems} = await import("../lib/attention.ts");
+const {formatWhen, timeAgo, timeSpan, eventTypeLabel, severityRank, auditActionLabel, guardrailOutcome, actorLabel, agentStepLabel} = await import("../lib/format.ts");
+const {attentionItems, nothingOpen} = await import("../lib/attention.ts");
+const {alertSystems, alertSystemsCell, collectorOrder, countSystems, systemNamer} = await import("../lib/systems.ts");
 const {isEvidenceRef, decisionDraftKey, EVIDENCE_PATTERN} = await import("../lib/validation.ts");
 const {describeApiFailure, requestAccessHref, notConfigured} = await import("../lib/api-errors.ts");
 const {sections, sectionAudience, canOpenSection} = await import("../lib/nav.ts");
@@ -62,6 +63,86 @@ test("the overview lists only real work, most severe first", () => {
   const odd = attentionItems({alerts: [{status: "open", severity: "informational"}, {status: "open", severity: "critical"}], findings: [], proposals: [], role: "owner", me: "u1"});
   assert.equal(odd[0].detail, "2 not started · 1 critical · 1 unrated");
   assert.deepEqual(attentionItems({alerts: [], findings: [], proposals: [], role: "owner", me: "u1"}), []);
+});
+
+const calm = {checked_at: "2026-12-10T14:00:00Z", systems: 2, systems_reporting: 2, quiet_systems: {count: 0, latest: []}, collectors: null};
+const silent = (reporting, role = "owner") => attentionItems({alerts: [], findings: [], proposals: [], reporting: {...calm, ...reporting}, role, me: "u1"});
+const none = {count: 0, latest: []};
+
+test("a system that went quiet is named, and many stay one calm line", () => {
+  const system = (asset_label, last_seen) => ({asset_ref: "linux-" + asset_label, asset_label, last_seen});
+  const one = silent({quiet_systems: {count: 1, latest: [system("web-1", "2026-12-07T09:12:00Z")]}});
+  assert.deepEqual(one.map(i => [i.key, i.title, i.href, i.tone]), [["quiet", "web-1 has not reported for 3 days", "/assets-endpoints", "high"]]);
+  assert.match(one[0].detail, /^Last report 7 Dec 2026, 09:12 UTC\. /);
+  // The length of the silence does not depend on the time zone a value is written in.
+  const offset = silent({quiet_systems: {count: 1, latest: [system("web-1", "2026-12-09T14:30:00+02:00")]}});
+  assert.equal(offset[0].title, "web-1 has not reported for 25 hours");
+  const many = silent({quiet_systems: {count: 4, latest: ["web-1", "web-2", "db-1"].map(n => system(n, "2026-12-07T09:12:00Z"))}});
+  assert.deepEqual(many.map(i => i.title), ["4 systems have not reported for more than 24 hours"]);
+  assert.match(many[0].detail, /^web-1, web-2, db-1 and 1 more\. /);
+});
+
+test("administrators hear about collectors that ended or end within two days", () => {
+  const collector = (name, expires_at, last_report = "2026-12-10T13:00:00Z") => ({id: name, name, expires_at, last_report});
+  const ends = expires_at => silent({collectors: {ended: none, ending: {count: 1, latest: [collector("Web servers", expires_at)]}}})[0].title;
+  assert.equal(ends("2026-12-12T13:00:00Z"), "Collector “Web servers” ends in 2 days");
+  assert.equal(ends("2026-12-11T15:30:00Z"), "Collector “Web servers” ends in 25 hours");
+  assert.equal(ends("2026-12-10T15:30:00Z"), "Collector “Web servers” ends in 1 hour");
+  assert.equal(ends("2026-12-10T14:30:00Z"), "Collector “Web servers” ends in less than an hour");
+  const items = silent({collectors: {ended: {count: 1, latest: [collector("Old", "2026-12-09T14:00:00Z", null)]},
+    ending: {count: 2, latest: [collector("A", "2026-12-11T14:00:00Z"), collector("B", "2026-12-11T15:00:00Z")]}}});
+  assert.deepEqual(items.map(i => [i.key, i.title, i.href]), [
+    ["ended", "Collector “Old” has ended", "/integrations"],
+    ["ending", "2 collectors end within 2 days", "/integrations"],
+  ]);
+  assert.match(items[0].detail, /^Ended 9 Dec 2026, 14:00 UTC and never reported a system\. Add a new collector/);
+  assert.match(items[1].detail, /^“A” and “B”\. /);
+});
+
+test("an empty list never claims that all is well when nothing reports", () => {
+  assert.deepEqual(silent({}), []);
+  assert.match(nothingOpen(calm), /no watched system has gone quiet/);
+  assert.match(nothingOpen({...calm, systems_reporting: 0}), /No system is reporting .* does not mean that all is well/);
+  assert.equal(timeSpan("2026-12-10T13:30:00Z", "2026-12-10T14:00:00Z"), "");
+  assert.equal(timeSpan("not a time", "2026-12-10T14:00:00Z"), "");
+});
+
+test("alerts name every computer, and computers that share a name stay apart", () => {
+  const web = n => ({asset_ref: `linux-${n}`, asset_label: `web-${n}`});
+  const plain = systemNamer([web(1), web(2), web(3), web(1)]);
+  assert.deepEqual(alertSystems({systems: [web(1)], unnamed_events: false}, plain), {label: "System", names: "web-1"});
+  assert.deepEqual(alertSystems({systems: [web(1), web(2), web(3)]}, plain), {label: "Across 3 systems", names: "web-1, web-2 and web-3"});
+  assert.equal(alertSystems({systems: [web(1), web(2)], systems_limited: true}, plain).label, "Across 2 or more systems");
+  assert.equal(alertSystems({systems: [web(1)], unnamed_events: true}, plain).names, "web-1 (some events name no system)");
+  assert.equal(alertSystems({systems: [], unnamed_events: true}, plain).names, "not named in these events");
+  assert.equal(alertSystems({}, plain), null, "an older API says nothing about systems");
+  const copies = [{asset_ref: "linux-a", asset_label: "ubuntu"}, {asset_ref: "linux-b", asset_label: "ubuntu"}];
+  assert.equal(alertSystems({systems: copies}, systemNamer(copies)).names, "ubuntu (linux-a) and ubuntu (linux-b)");
+  assert.equal(plain({asset_ref: "linux-9", asset_label: null}), "linux-9", "without a name the code is shown");
+  assert.equal(plain({asset_ref: null, asset_label: null}), "");
+});
+
+test("the alerts CSV names systems as the page does", () => {
+  const [web1, web2] = [1, 2].map(n => ({asset_ref: `linux-${n}`, asset_label: `web-${n}`}));
+  const [copy1, copy2] = ["a", "b"].map(n => ({asset_ref: `linux-${n}`, asset_label: "ubuntu"}));
+  const alerts = [{systems: [web1, web2]}, {systems: [copy1, web1]}, {systems: [copy2]}, {systems: [web1, web2], systems_limited: true},
+    {systems: [web1], unnamed_events: true}, {systems: [], unnamed_events: true}, {}];
+  assert.deepEqual(alerts.map(alertSystemsCell(alerts)), ["web-1; web-2", "ubuntu (linux-a); web-1", "ubuntu (linux-b)", "web-1; web-2; and possibly more",
+    "web-1; some events name no system", "not named in these events", undefined]);
+});
+
+test("the collector list mentions its limit only when it is long enough to reach it", () => {
+  assert.equal(collectorOrder(4, true), "Those to replace or revoke come first.");
+  assert.equal(collectorOrder(199, false), "Newest first.");
+  assert.equal(collectorOrder(200, false), "Newest first. Older inactive ones may not be listed.");
+  assert.equal(collectorOrder(286, true), "Those to replace or revoke come first. Older inactive ones may not be listed.");
+});
+
+test("a computer that was added again every week is counted once", () => {
+  const entry = (external_ref, label) => ({external_ref, label});
+  assert.equal(countSystems([entry("linux-1", "web-1"), entry("linux-1", "web-1"), entry("linux-1", "web-1")]), 1);
+  assert.equal(countSystems([entry("linux-1", "web-1"), entry("linux-1", "copy"), entry("linux-2", "web-1")]), 3);
+  assert.equal(countSystems([]), 0);
 });
 
 test("fix plans ask the right owner to decide", () => {

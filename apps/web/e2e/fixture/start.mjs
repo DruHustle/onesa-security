@@ -82,7 +82,7 @@ for (const [ref, category, label, os] of [["host:web-01", "server", "web-01", "l
 const now = Date.now();
 const at = minutesAgo => new Date(now - minutesAgo * 60_000).toISOString();
 const events = [
-  ...Array.from({length: 6}, (_, i) => ({external_id: `evt-auth-fail-${i}`, event_type: "auth.failure", subject_ref: "user:alice", asset_ref: "host:web-01", occurred_at: at(20 - i)})),
+  ...Array.from({length: 6}, (_, i) => ({external_id: `evt-auth-fail-${i}`, event_type: "auth.failure", subject_ref: "user:alice", asset_ref: ["host:web-01", "host:db-01", null][i % 3], occurred_at: at(20 - i)})),
   {external_id: "evt-priv-1", event_type: "iam.privilege_change", subject_ref: "user:bob", asset_ref: "host:db-01", occurred_at: at(12)},
   {external_id: "evt-persist-1", event_type: "endpoint.persistence", subject_ref: "process:updater.exe", asset_ref: "laptop:finance-07", occurred_at: at(90)},
   {external_id: "evt-auth-ok-1", event_type: "auth.success", subject_ref: "user:carol", asset_ref: "laptop:finance-07", occurred_at: at(60)},

@@ -7,7 +7,7 @@ from uuid import UUID
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, inspect as sqlalchemy_inspect, select, text, update
+from sqlalchemy import and_, func, inspect as sqlalchemy_inspect, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from .ingress import SUBJECT_KEY, VERIFIED_KEY, CollectorIngressAssertion, load_
 from .guardrails import inspect_text, sanitize_model_output, inspect_with_budget
 from .models import Alert, Asset, AuditEntry, Collector, Event, GuardrailPolicy, Finding, MemberProfile, Membership, Organization, RemediationProposal, AgentTraceSpan, now
 from .schemas import AlertChange, AssetInput, ChatRequest, CollectorRegistration, EventInput, InspectRequest, PolicyUpdate, FindingInput, FindingResolution, RemediationRequest, RemediationDecision, AgentSpanInput
+from .systems import collectors_to_act_on, ending_collectors, reporting_summary, system_names, systems_behind, systems_with_state
 
 
 def clean_display_name(encoded: str | None) -> str | None:
@@ -175,18 +176,33 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
                 "assets": count(Asset), "events": count(Event), "alerts": count(Alert),
                 "collectors": count(Collector), "findings": count(Finding), "remediation_proposals": count(RemediationProposal), "source": "Authorized Onesa Security collectors only"}
 
+    @app.get("/v1/reporting-status")
+    def reporting_status(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+        # Silence must never look like "all fine". Every member may see which systems went quiet;
+        # only administrators may see collectors, as in the collector list.
+        at = now()
+        return {"checked_at": at, **reporting_summary(db, p.tenant_id, at),
+                "collectors": ending_collectors(db, p.tenant_id, at)
+                if ROLE_RANK[p.role] >= ROLE_RANK["admin"] else None}
+
     @app.get("/v1/assets")
-    def assets(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
-        data = db.scalars(select(Asset).where(Asset.tenant_id == p.tenant_id)
-                          .order_by(Asset.last_seen.desc()).limit(100)).all()
-        return [{"id": a.id, "label": a.label, "category": a.category, "os_family": a.os_family,
-                 "external_ref": a.external_ref, "last_seen": a.last_seen} for a in data]
+    def assets(include_quiet: bool = False, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+        query = systems_with_state(db, p.tenant_id, now())
+        data = db.execute(query.limit(100)).all()
+        if include_quiet and len(data) == 100:
+            # The newest 100 are exactly the ones that still report, so add the quiet ones they hide.
+            visible = {row.id for row in data}
+            quiet = query.where(query.selected_columns.state == "quiet").limit(100)
+            data += [row for row in db.execute(quiet) if row.id not in visible]
+        return [dict(row._mapping) for row in data]
 
     @app.get("/v1/events")
     def events(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
         data = db.scalars(select(Event).where(Event.tenant_id == p.tenant_id)
                           .order_by(Event.received_at.desc()).limit(100)).all()
+        names = system_names(db, p.tenant_id, data)
         return [{"id": e.id, "event_type": e.event_type, "subject_ref": e.subject_ref,
+                 "asset_ref": e.asset_ref, "asset_label": names.get((e.collector_id, e.asset_ref)),
                  "occurred_at": e.occurred_at, "received_at": e.received_at} for e in data]
 
     def queue_rows(db, query, active, include_open):
@@ -204,10 +220,11 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         query = (select(Alert).where(Alert.tenant_id == p.tenant_id)
                  .order_by(Alert.created_at.desc(), Alert.id.desc()))
         data = queue_rows(db, query, Alert.status != "closed", include_open)
+        systems = systems_behind(db, p.tenant_id, data)
         return [{"id": a.id, "rule_id": a.rule_id, "title": a.title, "severity": a.severity,
                  "subject_ref": a.subject_ref, "explanation": a.explanation, "event_ids": a.event_ids,
                  "status": a.status, "assigned_to": a.assigned_to, "disposition": a.disposition,
-                 "created_at": a.created_at} for a in data]
+                 "created_at": a.created_at, **systems[a.id]} for a in data]
 
     @app.patch("/v1/alerts/{alert_id}")
     def change_alert(alert_id: UUID, payload: AlertChange, p: Principal = Depends(current_principal),
@@ -254,20 +271,31 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         # Credentials and their digests are never returned after enrollment.
         if ROLE_RANK[p.role] < ROLE_RANK["admin"]:
             raise HTTPException(403, "Insufficient organization role")
+        current = now()
+        query = select(Collector).where(Collector.tenant_id == p.tenant_id).order_by(Collector.created_at.desc())
+        items = db.scalars(query.limit(200)).all()
+        listed = {c.id for c in items}
+        # Older ones that may have to be revoked are added: every valid one, and those that ended and that
+        # the overview still counts. Of these, 200 at a time, the last to end first.
+        to_act_on = collectors_to_act_on(db, p.tenant_id, current)
+        due = db.execute(to_act_on.order_by(to_act_on.selected_columns.expires_at.desc())).all()
+        needs_action = {c.collector_id for c in due}
+        ended = [c.collector_id for c in due if c.ended and c.collector_id not in listed][:200]
+        valid = and_(Collector.revoked.is_(False), Collector.expires_at > current)
+        items += [c for c in db.scalars(query.where(or_(valid, Collector.id.in_(ended)))) if c.id not in listed]
         reported = {row[0]: (row[1], row[2]) for row in db.execute(
             select(Asset.collector_id, func.count(Asset.id), func.max(Asset.last_seen))
-            .where(Asset.tenant_id == p.tenant_id).group_by(Asset.collector_id))}
-        items = db.scalars(select(Collector).where(Collector.tenant_id == p.tenant_id)
-                           .order_by(Collector.created_at.desc()).limit(200)).all()
-        current = now()
+            .where(Asset.tenant_id == p.tenant_id, Asset.collector_id.in_([c.id for c in items]))
+            .group_by(Asset.collector_id))}
         def state(c):
             if c.revoked:
                 return "revoked"
             expires = c.expires_at if c.expires_at.tzinfo else c.expires_at.replace(tzinfo=timezone.utc)
             return "expired" if expires <= current else "active"
         return {"uploads": "mtls_required" if cfg.collector_mtls_required else "isolated_development",
-                "collectors": [{"id": c.id, "name": c.name, "status": state(c), "created_at": c.created_at,
-                                "expires_at": c.expires_at, "systems": reported.get(c.id, (0, None))[0],
+                "collectors": [{"id": c.id, "name": c.name, "status": state(c), "needs_action": c.id in needs_action,
+                                "created_at": c.created_at, "expires_at": c.expires_at,
+                                "systems": reported.get(c.id, (0, None))[0],
                                 "last_report": reported.get(c.id, (0, None))[1]} for c in items]}
 
     @app.post("/v1/collectors/{collector_id}/revoke")
@@ -337,6 +365,10 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
             if existing is None:
                 raise HTTPException(409, "Event registration conflict") from None
             return {"event_id": existing.id, "created": False, "alert_id": None}
+        if payload.asset_ref:
+            # An event proves that its system still reports, also between two inventory reports.
+            db.execute(update(Asset).where(Asset.tenant_id == c.tenant_id, Asset.collector_id == c.id,
+                                           Asset.external_ref == payload.asset_ref).values(last_seen=now()))
         a = evaluate_event(db, event)
         db.commit()
         return {"event_id": event.id, "created": True, "alert_id": a.id if a else None}
@@ -347,8 +379,10 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         query = (select(Finding).where(Finding.tenant_id == p.tenant_id)
                  .order_by(Finding.last_seen.desc(), Finding.id.desc()))
         rows = queue_rows(db, query, Finding.status == "reported", include_open)
+        names = system_names(db, p.tenant_id, rows)
         return [{"id": f.id, "title": f.title, "category": f.category, "severity": f.severity,
-                 "asset_ref": f.asset_ref, "cve_id": f.cve_id, "status": f.status,
+                 "asset_ref": f.asset_ref, "asset_label": names.get((f.collector_id, f.asset_ref)),
+                 "cve_id": f.cve_id, "status": f.status,
                  "evidence_ref": f.evidence_ref, "source": "collector-reported; not verified exploitation",
                  "first_seen": f.first_seen, "last_seen": f.last_seen, "verified_by": f.verified_by}
                 for f in rows]
@@ -359,6 +393,7 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
                             Asset.collector_id == c.id, Asset.external_ref == payload.asset_ref))
         if asset is None:
             raise HTTPException(422, "Finding must reference a reported asset for this collector")
+        asset.last_seen = now()
         key = (Finding.tenant_id == c.tenant_id, Finding.collector_id == c.id,
                Finding.external_id == payload.external_id)
         existing = db.scalar(select(Finding).where(*key))

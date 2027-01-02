@@ -81,6 +81,10 @@ Do both:
 2. **Revoke the certificate:** `DELETE /zones/<zone>/client_certificates/<certificate id>`.
    The Worker then refuses at the edge.
 
+If the computer stays in use and has no other valid collector, add a new one
+right away. Then check under **Assets & Endpoints** that the computer reports
+again. Until it does, it counts as retired, and nobody is told when it is silent.
+
 ## Rotating the edge signing key
 
 1. Generate a new key inside Cloudflare.

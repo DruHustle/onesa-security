@@ -4,7 +4,8 @@ import {notFound, redirect} from "next/navigation";
 import {auth0, identityConfigured} from "../../lib/auth0";
 import {actorLabel, auditActionLabel, eventTypeLabel, formatUtc, formatWhen, parseUtc, plural, severityRank} from "../../lib/format";
 import {safeReturnPath} from "../../lib/sign-in";
-import {securityApi, securityWorkQueue} from "../../lib/server-api";
+import {securityApi, securitySystems, securityWorkQueue} from "../../lib/server-api";
+import {alertSystems, collectorOrder, countSystems, systemMarks, systemNamer, type SystemRef, type SystemState} from "../../lib/systems";
 import {canOpenSection, hasAdminAccess, hasAnalystAccess, featureSignInPath, sectionAudience, sections} from "../../lib/nav";
 import {Shell, SectionHeader, Warning, RoleNote, WorkspaceAccess, roleLabel, type Attention} from "../../components/Shell";
 import {renewEndedSession} from "../../lib/session-renewal";
@@ -20,14 +21,14 @@ import {AlertAction} from "../../components/AlertAction";
 import {FindingAction, ProposalCreator, ProposalDecision} from "../../components/ReviewActions";
 import {CollectorEnroll, CollectorRevoke} from "../../components/CollectorAdmin";
 
-type Asset = {id: string; label: string; category: string; os_family: string|null; external_ref: string; last_seen: string};
-type Event = {id: string; event_type: string; subject_ref: string; occurred_at: string};
-type Alert = {id: string; rule_id: string; title: string; explanation: string; severity: string; status: string; subject_ref: string; event_ids: string[]; assigned_to: string|null; disposition: string|null; created_at: string};
-type Finding = {id: string; title: string; category: string; severity: string; asset_ref: string; status: string; cve_id: string|null; evidence_ref: string; source: string; last_seen: string; verified_by: string|null};
+type Asset = {id: string; label: string; category: string; os_family: string|null; external_ref: string; last_seen: string; state?: SystemState};
+type Event = SystemRef & {id: string; event_type: string; subject_ref: string; occurred_at: string};
+type Alert = {systems?: SystemRef[]; systems_limited?: boolean; unnamed_events?: boolean; id: string; rule_id: string; title: string; explanation: string; severity: string; status: string; subject_ref: string; event_ids: string[]; assigned_to: string|null; disposition: string|null; created_at: string};
+type Finding = {asset_label?: string|null; id: string; title: string; category: string; severity: string; asset_ref: string; status: string; cve_id: string|null; evidence_ref: string; source: string; last_seen: string; verified_by: string|null};
 type Proposal = {id: string; finding_id: string; action_type: string; action_summary: string; impact_summary: string; rollback_plan: string; requested_by: string; approved_by: string|null; decision_note?: string|null; status: string; execution_supported: boolean; created_at: string};
 type Readiness = {classification: string; frameworks: string[]; evidence: Record<string,number>; verified_control_count: number; limitations: string};
 type AgentSpan = {trace_id:string; span_id:string; parent_span_id:string|null; agent_ref:string; phase:string; outcome:string; elapsed_us:number; occurred_at:string; received_at:string};
-type CollectorList = {uploads: "mtls_required" | "isolated_development"; collectors: {id: string; name: string; status: "active" | "expired" | "revoked"; created_at: string; expires_at: string; systems: number; last_report: string | null}[]};
+type CollectorList = {uploads: "mtls_required" | "isolated_development"; collectors: {id: string; name: string; status: "active" | "expired" | "revoked"; needs_action?: boolean; created_at: string; expires_at: string; systems: number; last_report: string | null}[]};
 type Policy = {version: number; block_injection: boolean; redact_pii: boolean; description: string};
 type AuditEntry = {action: string; target_ref: string; actor_ref: string; occurred_at: string};
 type Query = Record<string, string | string[] | undefined>;
@@ -151,16 +152,18 @@ async function ThreatPage() {
   const response = await securityApi<Event[]>("/v1/events");
   if (!response.ok) return <ApiWarning failure={response} returnTo="/threat-detection"/>;
   const events = [...response.data].sort((a, b) => parseUtc(b.occurred_at).valueOf() - parseUtc(a.occurred_at).valueOf());
+  const system = systemNamer(events);
   return <section className="panel"><div className="panel-heading"><div><h2>Event stream</h2><p>The latest 100 events received, ordered by when they happened. Refresh the page for new events.</p></div><span className="label-pill">{plural(events.length, "event")}</span></div>
-    {events.length ? <DataTable label="Security events" columns={["Event", "Subject", "Happened", "Event ID"]} rows={events.map(e => ({key: e.id, cells: [
-      <><strong>{eventTypeLabel(e.event_type)}</strong><small className="table-sub mono">{e.event_type}</small></>, e.subject_ref, formatWhen(e.occurred_at), <span className="mono">{e.id.slice(0, 8)}</span>]}))}/> : <EmptyState heading="No events yet" body="Events appear here once an enrolled collector reports them. An empty stream does not mean your systems are safe."/>}</section>;
+    {events.length ? <DataTable label="Security events" columns={["Event", "System", "Subject", "Happened", "Event ID"]} rows={events.map(e => ({key: e.id, cells: [
+      <><strong>{eventTypeLabel(e.event_type)}</strong><small className="table-sub mono">{e.event_type}</small></>, system(e) || "Unknown", e.subject_ref, formatWhen(e.occurred_at), <span className="mono">{e.id.slice(0, 8)}</span>]}))}/> : <EmptyState heading="No events yet" body="Events appear here once an enrolled collector reports them. An empty stream does not mean your systems are safe."/>}</section>;
 }
 
 async function OperationsPage({canReview, me, view, people, q}: {canReview: boolean; me: string; view: string; people: People; q: string}) {
   const [response, events] = await Promise.all([securityWorkQueue<Alert[]>("/v1/alerts"), securityApi<Event[]>("/v1/events")]);
   if (!response.ok) return <ApiWarning failure={response} returnTo="/security-operations"/>;
   const known = new Map((events.ok ? events.data : []).map(e => [e.id, e]));
-  const found = response.data.filter(a => matches(q, [a.title, a.subject_ref, a.rule_id, a.severity, alertStatuses[a.status] ?? a.status, a.disposition, a.explanation]));
+  const system = systemNamer([...response.data.flatMap(a => a.systems ?? []), ...known.values()]);
+  const found = response.data.filter(a => matches(q, [a.title, ...(a.systems ?? []).flatMap(s => [s.asset_label, s.asset_ref]), a.subject_ref, a.rule_id, a.severity, alertStatuses[a.status] ?? a.status, a.disposition, a.explanation]));
   const active = found.filter(a => a.status !== "closed");
   const closed = found.filter(a => a.status === "closed");
   const shown = [...(view === "closed" ? closed : view === "all" ? found : active)].sort((a, b) =>
@@ -170,9 +173,9 @@ async function OperationsPage({canReview, me, view, people, q}: {canReview: bool
     <section className="panel"><div className="panel-heading"><div><h2>Alerts</h2><p>The latest 100 alerts plus up to 100 that need action, most severe first. CSV includes the latest 100.</p></div>{response.data.length > 0 && <ExportLink kind="alerts" label="Download CSV"/>}</div>
     {response.data.length > 0 && <SearchForm action="/security-operations" label="Search alerts" q={q} view={view === "open" ? undefined : view} placeholder="Title, system or rule"/>}
     <FilterTabs label="Filter alerts" base="/security-operations" current={view} q={q} tabs={[{view: "open", label: "Needs action", count: active.length}, {view: "closed", label: "Closed", count: closed.length}, {view: "all", label: "All", count: found.length}]}/>
-    {q && !shown.length ? <NoMatches q={q} base={view === "open" ? "/security-operations" : `/security-operations?view=${view}`}/> : shown.length ? <div className="case-list">{shown.map(a=><article className="case" key={a.id} aria-labelledby={`alert-${a.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${a.severity}`}>{sentenceCase(a.severity)}</span><span className="status-tag">{alertStatuses[a.status] ?? a.status}</span><span className="type-label">{a.rule_id}</span></div><h3 id={`alert-${a.id}`}>{a.title}</h3><p>{a.explanation}</p><div className="case-meta"><span>Subject: {a.subject_ref}</span><span>Raised {formatWhen(a.created_at)}</span>{a.assigned_to && <span>Investigator: {person(a.assigned_to, me, people)}</span>}</div>
-      <details className="evidence"><summary>Show {plural(a.event_ids.length, "evidence event")}</summary><ul>{a.event_ids.map(id => { const e = known.get(id); return <li key={id}>{e ? <><strong>{eventTypeLabel(e.event_type)}</strong> · {e.subject_ref} · {formatUtc(e.occurred_at)}</> : <>Older event, not in the latest 100</>} <span className="mono">{id.slice(0, 8)}</span></li>; })}</ul><Link href="/threat-detection">Open the event stream</Link></details>
-      {a.disposition && <p className="disposition"><strong>Outcome:</strong> {a.disposition}</p>}</div>{canReview && <AlertAction id={a.id} status={a.status} assignedTo={a.assigned_to} me={me}/>}</article>)}</div>
+    {q && !shown.length ? <NoMatches q={q} base={view === "open" ? "/security-operations" : `/security-operations?view=${view}`}/> : shown.length ? <div className="case-list">{shown.map(a=>{ const systems = alertSystems(a, system); return <article className="case" key={a.id} aria-labelledby={`alert-${a.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${a.severity}`}>{sentenceCase(a.severity)}</span><span className="status-tag">{alertStatuses[a.status] ?? a.status}</span><span className="type-label">{a.rule_id}</span></div><h3 id={`alert-${a.id}`}>{a.title}</h3><p>{a.explanation}</p>{systems && <p><strong>{systems.label}:</strong> {systems.names}</p>}<div className="case-meta"><span>Subject: {a.subject_ref}</span><span>Raised {formatWhen(a.created_at)}</span>{a.assigned_to && <span>Investigator: {person(a.assigned_to, me, people)}</span>}</div>
+      <details className="evidence"><summary>Show {plural(a.event_ids.length, "evidence event")}</summary><ul>{a.event_ids.map(id => { const e = known.get(id); return <li key={id}>{e ? <><strong>{eventTypeLabel(e.event_type)}</strong> · {system(e) && `${system(e)} · `}{e.subject_ref} · {formatUtc(e.occurred_at)}</> : <>Older event, not in the latest 100</>} <span className="mono">{id.slice(0, 8)}</span></li>; })}</ul><Link href="/threat-detection">Open the event stream</Link></details>
+      {a.disposition && <p className="disposition"><strong>Outcome:</strong> {a.disposition}</p>}</div>{canReview && <AlertAction id={a.id} status={a.status} assignedTo={a.assigned_to} me={me}/>}</article>; })}</div>
     : view === "open" && response.data.length ? <EmptyState heading="No open alerts in this view" body="Closed alerts are available in the history." action={{href: "/security-operations?view=closed", label: "See closed alerts"}}/>
     : view === "closed" && response.data.length ? <EmptyState heading="No closed alerts in this view" body="Switch to Needs action to see active alerts." action={{href: "/security-operations", label: "Review active alerts"}}/>
     : <EmptyState heading="No alerts" body="Alerts appear here when detection rules match events your collectors report. No alerts is not proof that nothing is wrong."/>}</section></>;
@@ -183,7 +186,9 @@ const collectorStatus: Record<string, string> = {active: "Active", expired: "Exp
 async function IntegrationsPage() {
   const response = await securityApi<CollectorList>("/v1/collectors");
   if (!response.ok) return <ApiWarning failure={response} returnTo="/integrations"/>;
-  const {collectors, uploads} = response.data;
+  const {uploads} = response.data;
+  const due = (c: CollectorList["collectors"][number]) => Number(c.needs_action === true); // An older API does not say.
+  const collectors = [...response.data.collectors].sort((a, b) => due(b) - due(a));
   const active = collectors.filter(c => c.status === "active").length;
   return <>
     <section className="panel" aria-labelledby="add-collector-heading">
@@ -194,30 +199,35 @@ async function IntegrationsPage() {
       <CollectorEnroll/>
     </section>
     <section className="panel" aria-labelledby="collectors-heading">
-      <div className="panel-heading"><div><h2 id="collectors-heading">Collectors</h2><p>Newest first. Credentials are never shown again after they are created.</p></div><span className="label-pill">{active} active</span></div>
+      <div className="panel-heading"><div><h2 id="collectors-heading">Collectors</h2><p>{collectorOrder(collectors.length, collectors.some(due))} Credentials are never shown again after they are created.</p></div><span className="label-pill">{active} active</span></div>
       {collectors.length ? <ul className="collector-list">{collectors.map(c => <li key={c.id} className="collector-item">
-        <div className="collector-main"><strong>{c.name}</strong><span className={`status-tag ${c.status}`}>{collectorStatus[c.status]}</span></div>
+        <div className="collector-main"><strong>{c.name}</strong><span className={`status-tag ${c.status}`}>{collectorStatus[c.status]}</span>{c.needs_action && <span className="status-tag due">Replace or revoke</span>}</div>
         <div className="collector-facts"><span>{plural(c.systems, "system")} reported</span><span>Last report: {c.last_report ? formatWhen(c.last_report) : "none yet"}</span><span>{c.status === "revoked" ? "Revoked" : c.status === "expired" ? `Expired ${formatUtc(c.expires_at)}` : `Expires ${formatUtc(c.expires_at)}`}</span></div>
-        {c.status === "active" && <CollectorRevoke id={c.id} name={c.name}/>}
+        {c.status !== "revoked" && <CollectorRevoke id={c.id} name={c.name} ended={c.status === "expired"}/>}
       </li>)}</ul> : <EmptyState heading="No collectors yet" body="Add a collector above for each system you want Onesa Security to watch."/>}
     </section>
   </>;
 }
 
 async function AssetsPage({q}: {q: string}) {
-  const response = await securityApi<Asset[]>("/v1/assets");
+  const response = await securitySystems<Asset[]>();
   if (!response.ok) return <ApiWarning failure={response} returnTo="/assets-endpoints"/>;
-  const shown = response.data.filter(a => matches(q, [a.label, a.external_ref, a.category, a.os_family]));
-  return <section className="panel"><div className="panel-heading"><div><h2>Reported systems</h2><p>The latest 100, most recently reported first.</p></div><span className="label-pill">{q ? `${shown.length.toLocaleString("en")} of ${plural(response.data.length, "system")}` : plural(response.data.length, "system")}</span></div>
+  const mark = (a: Asset) => a.state && systemMarks[a.state];
+  const quiet = (a: Asset) => Number(a.state === "quiet");
+  const shown = response.data.filter(a => matches(q, [a.label, a.external_ref, a.category, a.os_family, mark(a)]))
+    .sort((a, b) => quiet(b) - quiet(a));
+  return <section className="panel"><div className="panel-heading"><div><h2>Reported systems</h2><p>{response.data.some(quiet)
+    ? "The latest 100 plus up to 100 quiet systems. Quiet ones come first: they have not reported for more than 24 hours." : "The latest 100, most recently reported first."}</p></div><span className="label-pill">{q && `${countSystems(shown).toLocaleString("en")} of `}{plural(countSystems(response.data), "system")}</span></div>
     {response.data.length > 0 && <SearchForm action="/assets-endpoints" label="Search systems" q={q} placeholder="Name, ID or type"/>}
     {q && !shown.length ? <NoMatches q={q} base="/assets-endpoints"/> : shown.length ? <DataTable label="Reported systems" columns={["System", "Type", "Operating system", "Last reported"]} rows={shown.map(a => ({key: a.id, cells: [
-      <><strong>{a.label}</strong><small className="table-sub">{a.external_ref}</small></>, sentenceCase(a.category), a.os_family ? sentenceCase(a.os_family) : "Unknown", formatWhen(a.last_seen)]}))}/> : <EmptyState heading="No systems reported yet" body="A system appears here once an administrator enrolls a collector on it and the collector reports in. The Linux collector is a developer preview."/>}</section>;
+      <><strong>{a.label}</strong>{mark(a) && <> <span className={`status-tag ${a.state}`}>{mark(a)}</span></>}<small className="table-sub">{a.external_ref}</small></>, sentenceCase(a.category), a.os_family ? sentenceCase(a.os_family) : "Unknown", formatWhen(a.last_seen)]}))}/> : <EmptyState heading="No systems reported yet" body="A system appears here once an administrator enrolls a collector on it and the collector reports in. The Linux collector is a developer preview."/>}</section>;
 }
 
 async function FindingsPage({canReview, me, view, people, q}: {canReview: boolean; me: string; view: string; people: People; q: string}) {
   const response = await securityWorkQueue<Finding[]>("/v1/findings");
   if (!response.ok) return <ApiWarning failure={response} returnTo="/vulnerabilities"/>;
-  const found = response.data.filter(f => matches(q, [f.title, f.asset_ref, f.cve_id, f.category, f.severity, f.source, f.evidence_ref]));
+  const system = systemNamer(response.data);
+  const found = response.data.filter(f => matches(q, [f.title, f.asset_label, f.asset_ref, f.cve_id, f.category, f.severity, f.source, f.evidence_ref]));
   const toReview = found.filter(f => f.status === "reported");
   const reviewed = found.filter(f => f.status !== "reported");
   const shown = [...(view === "reviewed" ? reviewed : view === "all" ? found : toReview)].sort((a, b) =>
@@ -227,7 +237,7 @@ async function FindingsPage({canReview, me, view, people, q}: {canReview: boolea
     <section className="panel"><div className="panel-heading"><div><h2>Weaknesses</h2><p>The latest 100 reports plus up to 100 awaiting review, most severe first. CSV includes the latest 100. A report does not confirm exploitation or that a CVE applies.</p></div>{response.data.length > 0 && <ExportLink kind="findings" label="Download CSV"/>}</div>
     {response.data.length > 0 && <SearchForm action="/vulnerabilities" label="Search weaknesses" q={q} view={view === "to-review" ? undefined : view} placeholder="Title, system or CVE"/>}
     <FilterTabs label="Filter weaknesses" base="/vulnerabilities" current={view} q={q} tabs={[{view: "to-review", label: "To review", count: toReview.length}, {view: "reviewed", label: "Reviewed", count: reviewed.length}, {view: "all", label: "All", count: found.length}]}/>
-    {q && !shown.length ? <NoMatches q={q} base={view === "to-review" ? "/vulnerabilities" : `/vulnerabilities?view=${view}`}/> : shown.length ? <div className="case-list">{shown.map(f=><article className="case" key={f.id} aria-labelledby={`finding-${f.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${f.severity}`}>{sentenceCase(f.severity)}</span><span className="status-tag">{findingOutcomes[f.status] ?? f.status}</span><span className="type-label">{sentenceCase(f.category)}</span></div><h3 id={`finding-${f.id}`}>{f.title}</h3><div className="case-meta"><span>System: {f.asset_ref}</span><span>{f.cve_id || "No CVE reported"}</span><span>Evidence: {f.evidence_ref}</span><span>Last reported {formatWhen(f.last_seen)}</span></div>{f.verified_by && <p className="disposition">Reviewed by {person(f.verified_by, me, people)}</p>}</div>{canReview && <FindingAction id={f.id} title={f.title} reviewed={f.status !== "reported"}/>}</article>)}</div>
+    {q && !shown.length ? <NoMatches q={q} base={view === "to-review" ? "/vulnerabilities" : `/vulnerabilities?view=${view}`}/> : shown.length ? <div className="case-list">{shown.map(f=><article className="case" key={f.id} aria-labelledby={`finding-${f.id}`}><div className="case-info"><div className="case-tags"><span className={`severity ${f.severity}`}>{sentenceCase(f.severity)}</span><span className="status-tag">{findingOutcomes[f.status] ?? f.status}</span><span className="type-label">{sentenceCase(f.category)}</span></div><h3 id={`finding-${f.id}`}>{f.title}</h3><div className="case-meta"><span>System: {system(f)}</span><span>{f.cve_id || "No CVE reported"}</span><span>Evidence: {f.evidence_ref}</span><span>Last reported {formatWhen(f.last_seen)}</span></div>{f.verified_by && <p className="disposition">Reviewed by {person(f.verified_by, me, people)}</p>}</div>{canReview && <FindingAction id={f.id} title={f.title} reviewed={f.status !== "reported"}/>}</article>)}</div>
     : view === "to-review" && response.data.length ? <EmptyState heading="No pending reviews in this view" body="A new report returns a weakness to this queue." action={{href: "/vulnerabilities?view=reviewed", label: "See reviewed weaknesses"}}/>
     : view === "reviewed" && response.data.length ? <EmptyState heading="No reviewed weaknesses in this view" body="Open the review queue to see pending reports." action={{href: "/vulnerabilities", label: "See pending reviews"}}/>
     : <EmptyState heading="No weaknesses reported" body="Weaknesses appear here when enrolled collectors report them. None reported is not proof that your systems have none."/>}</section></>;

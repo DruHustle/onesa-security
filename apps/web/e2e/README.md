@@ -9,7 +9,8 @@ checks that sign-in is in the first view on small phones and that tables stay re
 `fixture/start.mjs` starts everything on loopback: a throwaway OpenID provider (`fixture/identity.mjs`)
 with one sign-in button per fixture person, the real Security API on a temporary SQLite database
 (`fixture/api.py`), and the production build of this app. Records are reported through the API's
-collector endpoints. TLS material and app secrets are generated per run and deleted afterwards.
+collector endpoints, except one quiet system and its ended collectors, which are stored with past
+dates. TLS material and app secrets are generated per run and deleted afterwards.
 
 **Scope:** passing proves behaviour against these fixtures only. It is not staging or production
 qualification, and it says nothing about Onesa Identity, Auth0 or PostgreSQL row-level security.

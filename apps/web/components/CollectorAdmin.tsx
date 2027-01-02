@@ -76,7 +76,7 @@ export function CollectorRevoke({id, name, ended = false}: {id: string; name: st
   }
   if (!confirming) return <div className="row-action"><button type="button" className="secondary" onClick={() => setConfirming(true)}>Revoke</button></div>;
   return <div className="row-action">
-    <p className="field-hint">Revoke “{name}”? {ended ? "It has already ended. The overview stops mentioning a system once its newest collector is revoked and no other one is active." : "Its credential stops working at once, and systems without another active collector are no longer watched."} This can’t be undone; add a new collector to reconnect.</p>
+    <p className="field-hint">Revoke “{name}”? {ended ? "It has already ended. Revoke it if its systems are no longer in use." : "Its credential stops working at once, and its systems may no longer be watched."} This can’t be undone; add a new collector to reconnect.</p>
     <div className="button-pair start">
       <button type="button" className="danger" disabled={busy} onClick={revoke}>{busy ? "Revoking…" : "Revoke now"}</button>
       <button type="button" className="secondary" disabled={busy} onClick={() => { setConfirming(false); setFailure(null); }}>Keep it</button>

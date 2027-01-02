@@ -51,12 +51,18 @@ test("an admin retires a system with one revoke, and the overview stops mentioni
   await expect(page.getByText("warehouse-02 has not reported for 3 days", {exact: true})).toBeVisible();
   await page.getByRole("link", {name: /^Open Integrations.*“Warehouse collector” has ended$/}).click();
   await expect(page).toHaveURL(/\/integrations$/);
+  // It is the only one to replace or revoke, so it comes before newer collectors.
+  await expect(page.getByText("The latest 200 plus up to 200 to replace or revoke, which come first.")).toBeVisible();
+  await expect(page.locator(".collector-item")).toContainText([/^Warehouse collector.*Replace or revoke/, /^e2e-linux-collector/, /^Warehouse, a week before/, /^Warehouse, two weeks before/]);
+  await expect(page.getByText("Replace or revoke", {exact: true})).toHaveCount(1);
   const ended = page.getByRole("listitem").filter({hasText: "Warehouse collector"});
   await expect(ended).toContainText("Expired");
   await ended.getByRole("button", {name: "Revoke"}).click();
-  await expect(ended).toContainText("It has already ended. The overview stops mentioning a system once its newest collector is revoked");
+  await expect(ended).toContainText("It has already ended. Revoke it if its systems are no longer in use. This can’t be undone");
   await ended.getByRole("button", {name: "Revoke now"}).click();
   await expect(announcement(page)).toContainText("Collector “Warehouse collector” revoked.");
+  await expect(page.getByText("The latest 200, newest first.")).toBeVisible();
+  await expect(page.getByText("Replace or revoke", {exact: true})).toHaveCount(0);
   await page.goto("/");
   await expect(page.getByText("3 alerts need action", {exact: true})).toBeVisible();
   await expect(page.getByText(/warehouse/i)).toHaveCount(0);
@@ -239,6 +245,7 @@ test("an admin adds a collector, copies its one-time credential, and revokes it"
   await expect(added).toContainText("Active");
   await expect(page.getByLabel("Collector credential")).toHaveCount(0);
   await added.getByRole("button", {name: "Revoke"}).click();
+  await expect(added).toContainText("Its credential stops working at once, and its systems may no longer be watched. This can’t be undone");
   await added.getByRole("button", {name: "Revoke now"}).click();
   await expect(announcement(page)).toContainText("Collector “Head office servers” revoked.");
   await expect(added).toContainText("Revoked");

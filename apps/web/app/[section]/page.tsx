@@ -28,7 +28,7 @@ type Finding = {asset_label?: string|null; id: string; title: string; category: 
 type Proposal = {id: string; finding_id: string; action_type: string; action_summary: string; impact_summary: string; rollback_plan: string; requested_by: string; approved_by: string|null; decision_note?: string|null; status: string; execution_supported: boolean; created_at: string};
 type Readiness = {classification: string; frameworks: string[]; evidence: Record<string,number>; verified_control_count: number; limitations: string};
 type AgentSpan = {trace_id:string; span_id:string; parent_span_id:string|null; agent_ref:string; phase:string; outcome:string; elapsed_us:number; occurred_at:string; received_at:string};
-type CollectorList = {uploads: "mtls_required" | "isolated_development"; collectors: {id: string; name: string; status: "active" | "expired" | "revoked"; created_at: string; expires_at: string; systems: number; last_report: string | null}[]};
+type CollectorList = {uploads: "mtls_required" | "isolated_development"; collectors: {id: string; name: string; status: "active" | "expired" | "revoked"; needs_action?: boolean; created_at: string; expires_at: string; systems: number; last_report: string | null}[]};
 type Policy = {version: number; block_injection: boolean; redact_pii: boolean; description: string};
 type AuditEntry = {action: string; target_ref: string; actor_ref: string; occurred_at: string};
 type Query = Record<string, string | string[] | undefined>;
@@ -186,7 +186,9 @@ const collectorStatus: Record<string, string> = {active: "Active", expired: "Exp
 async function IntegrationsPage() {
   const response = await securityApi<CollectorList>("/v1/collectors");
   if (!response.ok) return <ApiWarning failure={response} returnTo="/integrations"/>;
-  const {collectors, uploads} = response.data;
+  const {uploads} = response.data;
+  const due = (c: CollectorList["collectors"][number]) => Number(c.needs_action === true); // An older API does not say.
+  const collectors = [...response.data.collectors].sort((a, b) => due(b) - due(a));
   const active = collectors.filter(c => c.status === "active").length;
   return <>
     <section className="panel" aria-labelledby="add-collector-heading">
@@ -197,9 +199,9 @@ async function IntegrationsPage() {
       <CollectorEnroll/>
     </section>
     <section className="panel" aria-labelledby="collectors-heading">
-      <div className="panel-heading"><div><h2 id="collectors-heading">Collectors</h2><p>Newest first. Credentials are never shown again after they are created.</p></div><span className="label-pill">{active} active</span></div>
+      <div className="panel-heading"><div><h2 id="collectors-heading">Collectors</h2><p>{collectors.some(due) ? "The latest 200 plus up to 200 to replace or revoke, which come first." : "The latest 200, newest first."} Credentials are never shown again after they are created.</p></div><span className="label-pill">{active} active</span></div>
       {collectors.length ? <ul className="collector-list">{collectors.map(c => <li key={c.id} className="collector-item">
-        <div className="collector-main"><strong>{c.name}</strong><span className={`status-tag ${c.status}`}>{collectorStatus[c.status]}</span></div>
+        <div className="collector-main"><strong>{c.name}</strong><span className={`status-tag ${c.status}`}>{collectorStatus[c.status]}</span>{c.needs_action && <span className="status-tag due">Replace or revoke</span>}</div>
         <div className="collector-facts"><span>{plural(c.systems, "system")} reported</span><span>Last report: {c.last_report ? formatWhen(c.last_report) : "none yet"}</span><span>{c.status === "revoked" ? "Revoked" : c.status === "expired" ? `Expired ${formatUtc(c.expires_at)}` : `Expires ${formatUtc(c.expires_at)}`}</span></div>
         {c.status !== "revoked" && <CollectorRevoke id={c.id} name={c.name} ended={c.status === "expired"}/>}
       </li>)}</ul> : <EmptyState heading="No collectors yet" body="Add a collector above for each system you want Onesa Security to watch."/>}

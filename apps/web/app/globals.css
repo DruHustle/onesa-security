@@ -251,7 +251,7 @@ tbody tr:last-child td { border-bottom: 0; padding-bottom: 0; }
 .severity.low { color: var(--muted); background: rgba(127, 150, 170, .12); }
 .status-tag { border: 1px solid var(--line); color: var(--text-2); font-weight: 600; padding: 3px 10px; }
 .status-tag.active { color: var(--accent); border-color: var(--accent2); }
-.status-tag.quiet { color: var(--warn); border-color: currentColor; }
+.status-tag.quiet, .status-tag.due { color: var(--warn); border-color: currentColor; }
 .type-label { padding: 4px 2px; color: var(--muted); font-weight: 500; }
 
 /* Forms */

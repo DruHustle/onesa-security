@@ -13,7 +13,7 @@ registerHooks({
 
 const {formatWhen, timeAgo, timeSpan, eventTypeLabel, severityRank, auditActionLabel, guardrailOutcome, actorLabel, agentStepLabel} = await import("../lib/format.ts");
 const {attentionItems, nothingOpen} = await import("../lib/attention.ts");
-const {alertSystems, countSystems, systemNamer} = await import("../lib/systems.ts");
+const {alertSystems, alertSystemsCell, countSystems, systemNamer} = await import("../lib/systems.ts");
 const {isEvidenceRef, decisionDraftKey, EVIDENCE_PATTERN} = await import("../lib/validation.ts");
 const {describeApiFailure, requestAccessHref, notConfigured} = await import("../lib/api-errors.ts");
 const {sections, sectionAudience, canOpenSection} = await import("../lib/nav.ts");
@@ -120,6 +120,15 @@ test("alerts name every computer, and computers that share a name stay apart", (
   assert.equal(alertSystems({systems: copies}, systemNamer(copies)).names, "ubuntu (linux-a) and ubuntu (linux-b)");
   assert.equal(plain({asset_ref: "linux-9", asset_label: null}), "linux-9", "without a name the code is shown");
   assert.equal(plain({asset_ref: null, asset_label: null}), "");
+});
+
+test("the alerts CSV names systems as the page does", () => {
+  const [web1, web2] = [1, 2].map(n => ({asset_ref: `linux-${n}`, asset_label: `web-${n}`}));
+  const [copy1, copy2] = ["a", "b"].map(n => ({asset_ref: `linux-${n}`, asset_label: "ubuntu"}));
+  const alerts = [{systems: [web1, web2]}, {systems: [copy1, web1]}, {systems: [copy2]}, {systems: [web1, web2], systems_limited: true},
+    {systems: [web1], unnamed_events: true}, {systems: [], unnamed_events: true}, {}];
+  assert.deepEqual(alerts.map(alertSystemsCell(alerts)), ["web-1; web-2", "ubuntu (linux-a); web-1", "ubuntu (linux-b)", "web-1; web-2; and possibly more",
+    "web-1; some events name no system", "not named in these events", undefined]);
 });
 
 test("a computer that was added again every week is counted once", () => {

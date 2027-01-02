@@ -88,7 +88,7 @@ test("an analyst investigates and closes an alert, and finds it under Closed", a
   await alert.getByRole("button", {name: "Start investigation"}).click();
   await expect(announcement(page)).toContainText("Investigation started. You are the investigator.");
   await expect(alert).toContainText("Investigator: you");
-  await expect(alert).toContainText("Across 2 systems: db-01 and web-01");
+  await expect(alert).toContainText("Across 2 systems: db-01 and web-01 (some events name no system)");
   await alert.locator("summary", {hasText: /evidence event/}).click();
   await expect(alert.getByText("Failed sign-in").first()).toBeVisible();
   await expect(alert.getByRole("listitem").filter({hasText: "db-01"}).first()).toBeVisible();
@@ -190,7 +190,7 @@ test("an analyst searches weaknesses and downloads alerts as a spreadsheet file"
   expect(csv.startsWith("\ufeffRaised (UTC),Severity,Status,Alert,")).toBe(true);
   expect(csv).toContain("Repeated authentication failures");
   expect(csv.split("\r\n")[0].endsWith(",Alert ID,Systems")).toBe(true);
-  expect(csv).toContain("db-01; web-01");
+  expect(csv).toContain(",db-01; web-01; some events name no system\r\n");
 });
 
 test("an AI check explains its decision in plain words", async ({page}) => {

@@ -25,12 +25,22 @@ export function listNames(names: string[]) {
   return new Intl.ListFormat("en-GB", {type: "conjunction"}).format(names);
 }
 
+type AlertSystems = {systems?: SystemRef[]; systems_limited?: boolean; unnamed_events?: boolean};
+const unnamed = "not named in these events", partlyUnnamed = "some events name no system";
+
 /** Every computer an alert's evidence came from, so failures spread over three servers never read as an attack on one. */
-export function alertSystems(alert: {systems?: SystemRef[]; systems_limited?: boolean; unnamed_events?: boolean}, name: (system: SystemRef) => string) {
+export function alertSystems(alert: AlertSystems, name: (system: SystemRef) => string) {
   if (!alert.systems) return null; // An older API does not say.
-  if (!alert.systems.length) return {label: "System", names: "not named in these events"};
+  if (!alert.systems.length) return {label: "System", names: unnamed};
   return {
     label: alert.systems.length === 1 ? "System" : `Across ${alert.systems.length}${alert.systems_limited ? " or more" : ""} systems`,
-    names: listNames(alert.systems.map(name)) + (alert.unnamed_events ? " (some events name no system)" : ""),
+    names: listNames(alert.systems.map(name)) + (alert.unnamed_events ? ` (${partlyUnnamed})` : ""),
   };
+}
+
+/** The same for a spreadsheet: one cell for each of these alerts, without a label to say that there may be more. */
+export function alertSystemsCell(all: AlertSystems[]) {
+  const name = systemNamer(all.flatMap(alert => alert.systems ?? []));
+  return ({systems, systems_limited, unnamed_events}: AlertSystems) => systems && (!systems.length ? unnamed
+    : [...systems.map(name), ...(systems_limited ? ["and possibly more"] : []), ...(unnamed_events ? [partlyUnnamed] : [])].join("; "));
 }

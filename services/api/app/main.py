@@ -19,7 +19,7 @@ from .ingress import SUBJECT_KEY, VERIFIED_KEY, CollectorIngressAssertion, load_
 from .guardrails import inspect_text, sanitize_model_output, inspect_with_budget
 from .models import Alert, Asset, AuditEntry, Collector, Event, GuardrailPolicy, Finding, MemberProfile, Membership, Organization, RemediationProposal, AgentTraceSpan, now
 from .schemas import AlertChange, AssetInput, ChatRequest, CollectorRegistration, EventInput, InspectRequest, PolicyUpdate, FindingInput, FindingResolution, RemediationRequest, RemediationDecision, AgentSpanInput
-from .systems import ending_collectors, reporting_summary, system_names, systems_behind, systems_with_state
+from .systems import collectors_to_act_on, ending_collectors, reporting_summary, system_names, systems_behind, systems_with_state
 
 
 def clean_display_name(encoded: str | None) -> str | None:
@@ -271,20 +271,30 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         # Credentials and their digests are never returned after enrollment.
         if ROLE_RANK[p.role] < ROLE_RANK["admin"]:
             raise HTTPException(403, "Insufficient organization role")
+        current = now()
+        query = select(Collector).where(Collector.tenant_id == p.tenant_id).order_by(Collector.created_at.desc())
+        items = db.scalars(query.limit(200)).all()
+        # Only a revoke ends the overview's message about a collector nobody needs any more, so the
+        # collectors it counts are added however old they are: 200 at a time, the last to end first.
+        to_act_on = collectors_to_act_on(db, p.tenant_id, current)
+        due = dict.fromkeys(db.scalars(to_act_on.order_by(to_act_on.selected_columns.expires_at.desc())))
+        listed = {c.id for c in items}
+        older = [collector_id for collector_id in due if collector_id not in listed][:200]
+        if older:
+            items += db.scalars(query.where(Collector.id.in_(older))).all()
         reported = {row[0]: (row[1], row[2]) for row in db.execute(
             select(Asset.collector_id, func.count(Asset.id), func.max(Asset.last_seen))
-            .where(Asset.tenant_id == p.tenant_id).group_by(Asset.collector_id))}
-        items = db.scalars(select(Collector).where(Collector.tenant_id == p.tenant_id)
-                           .order_by(Collector.created_at.desc()).limit(200)).all()
-        current = now()
+            .where(Asset.tenant_id == p.tenant_id, Asset.collector_id.in_([c.id for c in items]))
+            .group_by(Asset.collector_id))}
         def state(c):
             if c.revoked:
                 return "revoked"
             expires = c.expires_at if c.expires_at.tzinfo else c.expires_at.replace(tzinfo=timezone.utc)
             return "expired" if expires <= current else "active"
         return {"uploads": "mtls_required" if cfg.collector_mtls_required else "isolated_development",
-                "collectors": [{"id": c.id, "name": c.name, "status": state(c), "created_at": c.created_at,
-                                "expires_at": c.expires_at, "systems": reported.get(c.id, (0, None))[0],
+                "collectors": [{"id": c.id, "name": c.name, "status": state(c), "needs_action": c.id in due,
+                                "created_at": c.created_at, "expires_at": c.expires_at,
+                                "systems": reported.get(c.id, (0, None))[0],
                                 "last_report": reported.get(c.id, (0, None))[1]} for c in items]}
 
     @app.post("/v1/collectors/{collector_id}/revoke")

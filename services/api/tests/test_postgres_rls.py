@@ -15,7 +15,7 @@ from app.main import create_app
 from app.database import tenant_context
 from app.detection import evaluate_event
 from app.models import Alert, Asset, Event, Organization, Membership, Collector, Finding, now
-from app.systems import ending_collectors, reporting_summary, systems_behind, systems_with_state
+from app.systems import collectors_to_act_on, ending_collectors, reporting_summary, systems_behind, systems_with_state
 
 
 @pytest.mark.skipif(not os.environ.get("ONESA_RLS_TEST_APP_URL"), reason="isolated PostgreSQL RLS DSN not provided")
@@ -123,6 +123,7 @@ def test_postgres_reporting_queries_run_as_the_runtime_role_and_stay_in_one_tena
             collectors = ending_collectors(db, tenant_a, at)
             assert [c["name"] for c in collectors["ended"]["latest"]] == ["Ended"]
             assert [c["name"] for c in collectors["ending"]["latest"]] == ["Ends soon"]
+            assert set(db.scalars(collectors_to_act_on(db, tenant_a, at))) == {ended.id, soon.id}
             assert systems_behind(db, tenant_a, [alert])[alert.id]["systems"] == [{"asset_ref": "linux-web1", "asset_label": "web-1"}]
 
             # Even a query that asks for tenant A by name finds nothing in tenant B's context.
@@ -130,6 +131,7 @@ def test_postgres_reporting_queries_run_as_the_runtime_role_and_stay_in_one_tena
             hidden = reporting_summary(db, tenant_a, at)
             assert hidden == {"systems": 0, "systems_reporting": 0, "quiet_systems": {"count": 0, "latest": []}}
             assert ending_collectors(db, tenant_a, at)["ended"]["count"] == 0
+            assert db.scalars(collectors_to_act_on(db, tenant_a, at)).all() == []
             assert systems_behind(db, tenant_a, [alert])[alert.id]["systems"] == []
             db.rollback()
     finally:

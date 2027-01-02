@@ -1,6 +1,7 @@
 """Silence is reported as silence: quiet systems for everyone, ending collectors for administrators."""
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 from conftest import event
 from sqlalchemy import create_engine, select
@@ -245,6 +246,59 @@ def test_only_administrators_are_told_about_ending_collectors(harness):
     for member in ("viewer-A", "analyst-A"):
         response = client.get("/v1/reporting-status", headers=auth(member))
         assert response.json()["collectors"] is None and "Ends soon" not in response.text
+
+
+def test_collectors_that_need_a_person_are_listed_however_many_newer_ones_exist(harness):
+    client, auth, org_a, org_b = harness
+    at = datetime.now(timezone.utc)
+
+    def add(db, name, org=org_a, *, made, **more):
+        collector = Collector(tenant_id=org, name=name, token_digest=uuid4().hex * 2, created_at=at - made,
+                              expires_at=at - made + timedelta(days=7), **more)
+        db.add(collector)
+        db.flush()
+        return collector
+
+    def listed(org=org_a, member="owner-A"):
+        response = client.get("/v1/collectors", headers=auth(member, org))
+        assert response.status_code == 200
+        return response.json()["collectors"]
+
+    def due():
+        return [c["name"] for c in listed() if c["needs_action"]]
+
+    with database(client) as db:
+        # printer-1 was scrapped four weeks ago, after its collector had been renewed once.
+        for name, weeks in (("Printer, renewed", 5), ("Printer", 6)):
+            collector = add(db, name, made=timedelta(weeks=weeks))
+            db.add(Asset(tenant_id=org_a, collector_id=collector.id, external_ref="linux-printer1", category="server",
+                         label="printer-1", last_seen=at - timedelta(weeks=weeks - 1)))
+        add(db, "Never used", made=timedelta(weeks=8))
+        add(db, "Revoked", made=timedelta(weeks=8), revoked=True)
+        add(db, "Ends soon", made=timedelta(days=6))
+        add(db, "Other organization", org_b, made=timedelta(weeks=8))
+        for i in range(210):
+            add(db, f"Newer {i}", made=timedelta(minutes=i))
+    # The newest 200 stay first and in order; then come those the overview counts, and nothing else.
+    assert [c["name"] for c in listed()] == [f"Newer {i}" for i in range(200)] + ["Ends soon", "Printer, renewed", "Never used"]
+    assert due() == ["Ends soon", "Printer, renewed", "Never used"]
+    printer = next(c for c in listed() if c["name"] == "Printer, renewed")
+    assert printer["status"] == "expired" and printer["systems"] == 1 and printer["last_report"] is not None
+    overview = status(client, auth())["collectors"]
+    assert names(overview["ended"]) + names(overview["ending"]) == ["Printer, renewed", "Never used", "Ends soon"]
+    assert [c["name"] for c in listed(org_b, "owner-B")] == ["Other organization"]
+
+    revoke(client, auth(), printer["id"])
+    assert due() == ["Ends soon", "Never used"]
+    assert status(client, auth())["quiet_systems"]["count"] == 0
+
+    # Very many are listed in turns, the last to end first, so that revoking some brings up the rest.
+    with database(client) as db:
+        for i in range(200):
+            add(db, f"Forgotten {i}", made=timedelta(weeks=9, hours=i))
+    assert len(listed()) == 400 and due()[-1] == "Forgotten 197"
+    revoke(client, auth(), next(c["id"] for c in listed() if c["name"] == "Never used"))
+    assert len(listed()) == 400 and due()[-1] == "Forgotten 198"
 
 
 def test_a_collector_is_replaced_only_when_all_its_systems_moved(harness):

@@ -82,18 +82,23 @@ def reporting_summary(session, tenant_id: str, at: datetime):
                 "asset_ref": row.external_ref, "asset_label": row.label, "last_seen": row.last_seen})}
 
 
-def ending_collectors(session, tenant_id: str, at: datetime):
-    """Collectors that ended, or end within two days, and still need a person.
+def collectors_to_act_on(session, tenant_id: str, at: datetime):
+    """Select the collectors that ended, or end within two days, and still need a person.
 
     Left out are revoked collectors, and those whose systems were all retired or taken over by a
     collector that ends later and is not revoked.
     """
     entry = _entries(session, tenant_id, at).c
-    due = (select(entry.collector_id, entry.name, entry.expires_at, func.max(entry.last_seen).label("last_report"),
-                  (entry.expires_at <= at).label("ended"))
-           .where(entry.expires_at <= at + ENDING_WITHIN)
-           .group_by(entry.collector_id, entry.name, entry.expires_at)
-           .having(func.max(entry.needed) == 1).subquery())
+    return (select(entry.collector_id, entry.name, entry.expires_at, func.max(entry.last_seen).label("last_report"),
+                   (entry.expires_at <= at).label("ended"))
+            .where(entry.expires_at <= at + ENDING_WITHIN)
+            .group_by(entry.collector_id, entry.name, entry.expires_at)
+            .having(func.max(entry.needed) == 1))
+
+
+def ending_collectors(session, tenant_id: str, at: datetime):
+    """How many collectors need a person, and which ones, for those that ended and those that end soon."""
+    due = collectors_to_act_on(session, tenant_id, at).subquery()
     # The latest to have ended first, but the next to end first.
     rows = _first_of_each(session, due, due.c.ended, case((due.c.ended, due.c.expires_at)).desc(),
                           due.c.expires_at, due.c.collector_id)

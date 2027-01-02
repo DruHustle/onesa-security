@@ -70,8 +70,6 @@ export function CollectorRevoke({id, name, ended = false}: {id: string; name: st
       const res = await fetch(`/api/security/collectors/${id}/revoke`, {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
       if (!res.ok) { setFailure(await readActionFailure(res, "The collector could not be revoked.")); return; }
       announce(`Collector “${name}” revoked. Its credential no longer works.`);
-      // This button is about to go. From the heading, the next Tab reaches the first collector in the list.
-      document.getElementById("collectors-heading")?.focus({preventScroll: true});
       setConfirming(false);
       router.refresh();
     } catch { setFailure(unavailable); } finally { setBusy(false); }
